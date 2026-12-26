@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Le musée des pats</title>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<style>
+:root{color-scheme:light;--wall:#dfe5df;--card:#f8f9f6;--ink:#17261f;--mute:#56665e;--gold:#a8843a;--l:#e9dfc8;--d:#7d9180}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--wall:#14241e;--card:#1d322a;--ink:#eef0e8;--mute:#a5b5ac;--gold:#d0ab5c;--l:#d8cfb8;--d:#5f7665}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;padding:24px;background:var(--wall);color:var(--ink);font:15px/1.5 'Instrument Sans',system-ui,sans-serif}
+h1{font:400 clamp(36px,6vw,64px)/1.05 'Libre Caslon Display',Georgia,serif;margin:0 0 16px}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--gold);padding:8px 14px;border-radius:2px}
+button{cursor:pointer}button:disabled{opacity:.4;cursor:default}
+button.on{background:var(--gold);color:var(--wall);font-weight:600}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+#stats{font:400 26px/1.3 'Libre Caslon Display',Georgia,serif;margin:20px 0}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:32px 24px;margin-top:24px}
+.piece{cursor:pointer;background:none;border:0;padding:0;text-align:center}
+.frame{border:6px solid var(--gold);box-shadow:0 10px 18px #0004;container-type:inline-size}
+.board{display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1}
+.sq{position:relative;aspect-ratio:1;min-width:0;background:#ebecd0;color:#739552;font:700 2.7cqw/1 system-ui,sans-serif}
+.sq.d{background:#739552;color:#ebecd0}
+.sq.hl{background:#f5f682}.sq.d.hl{background:#b9ca43}
+.sq i,.sq em{position:absolute;font-style:normal}
+.sq i{top:4%;left:6%}.sq em{bottom:4%;right:6%}
+.pc{position:absolute;inset:0;background-size:cover}
+.draw{position:absolute;top:2%;right:2%;width:42%;height:42%;border-radius:50%;background:#8b8987;color:#fff;display:flex;align-items:center;justify-content:center;font-size:3.2cqw;box-shadow:0 1px 3px #0006;z-index:1}
+.player{display:flex;justify-content:space-between;padding:8px 2px}
+#view{max-width:min(100%,58vh);margin:auto}
+/* Pièces « cburnett » de Colin M.L. Burnett, via le paquet libre chessground */
+/** Embedded SVGs for all chess pieces */
+.pc.wp {
+  background-image: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PHBhdGggZD0iTTIyLjUgOWMtMi4yMSAwLTQgMS43OS00IDQgMCAuODkuMjkgMS43MS43OCAyLjM4QzE3LjMzIDE2LjUgMTYgMTguNTkgMTYgMjFjMCAyLjAzLjk0IDMuODQgMi40MSA1LjAzLTMgMS4wNi03LjQxIDUuNTUtNy40MSAxMy40N2gyM2MwLTcuOTItNC40MS0xMi40MS03LjQxLTEzLjQ3IDEuNDctMS4xOSAyLjQxLTMgMi40MS01LjAzIDAtMi40MS0xLjMzLTQuNS0zLjI4LTUuNjIuNDktLjY3Ljc4LTEuNDkuNzgtMi4zOCAwLTIuMjEtMS43OS00LTQtNHoiIGZpbGw9IiNmZmYiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvc3ZnPg==');
+}
+.pc.wb {
+  background-image: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxnIGZpbGw9IiNmZmYiIHN0cm9rZS1saW5lY2FwPSJidXR0Ij48cGF0aCBkPSJNOSAzNmMzLjM5LS45NyAxMC4xMS40MyAxMy41LTIgMy4zOSAyLjQzIDEwLjExIDEuMDMgMTMuNSAyIDAgMCAxLjY1LjU0IDMgMi0uNjguOTctMS42NS45OS0zIC41LTMuMzktLjk3LTEwLjExLjQ2LTEzLjUtMS0zLjM5IDEuNDYtMTAuMTEuMDMtMTMuNSAxLTEuMzU0LjQ5LTIuMzIzLjQ3LTMtLjUgMS4zNTQtMS45NCAzLTIgMy0yeiIvPjxwYXRoIGQ9Ik0xNSAzMmMyLjUgMi41IDEyLjUgMi41IDE1IDAgLjUtMS41IDAtMiAwLTIgMC0yLjUtMi41LTQtMi41LTQgNS41LTEuNSA2LTExLjUtNS0xNS41LTExIDQtMTAuNSAxNC01IDE1LjUgMCAwLTIuNSAxLjUtMi41IDQgMCAwLS41LjUgMCAyeiIvPjxwYXRoIGQ9Ik0yNSA4YTIuNSAyLjUgMCAxIDEtNSAwIDIuNSAyLjUgMCAxIDEgNSAweiIvPjwvZz48cGF0aCBkPSJNMTcuNSAyNmgxME0xNSAzMGgxNW0tNy41LTE0LjV2NU0yMCAxOGg1IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8+PC9nPjwvc3ZnPg==');
+}
+.pc.wn {
+  background-image: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMiAxMGMxMC41IDEgMTYuNSA4IDE2IDI5SDE1YzAtOSAxMC02LjUgOC0yMSIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik0yNCAxOGMuMzggMi45MS01LjU1IDcuMzctOCA5LTMgMi0yLjgyIDQuMzQtNSA0LTEuMDQyLS45NCAxLjQxLTMuMDQgMC0zLTEgMCAuMTkgMS4yMy0xIDItMSAwLTQuMDAzIDEtNC00IDAtMiA2LTEyIDYtMTJzMS44OS0xLjkgMi0zLjVjLS43My0uOTk0LS41LTItLjUtMyAxLTEgMyAyLjUgMyAyLjVoMnMuNzgtMS45OTIgMi41LTNjMSAwIDEgMyAxIDMiIGZpbGw9IiNmZmYiLz48cGF0aCBkPSJNOS41IDI1LjVhLjUuNSAwIDEgMS0xIDAgLjUuNSAwIDEgMSAxIDB6bTUuNDMzLTkuNzVhLjUgMS41IDMwIDEgMS0uODY2LS41LjUgMS41IDMwIDEgMSAuODY2LjV6IiBmaWxsPSIjMDAwIi8+PC9nPjwvc3ZnPg==');
+}
+.pc.wr {
+  background-image: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbD0iI2ZmZiIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik05IDM5aDI3di0zSDl2M3ptMy0zdi00aDIxdjRIMTJ6bS0xLTIyVjloNHYyaDVWOWg1djJoNVY5aDR2NSIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiLz48cGF0aCBkPSJNMzQgMTRsLTMgM0gxNGwtMy0zIi8+PHBhdGggZD0iTTMxIDE3djEyLjVIMTRWMTciIHN0cm9rZS1saW5lY2FwPSJidXR0IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8+PHBhdGggZD0iTTMxIDI5LjVsMS41IDIuNWgtMjBsMS41LTIuNSIvPjxwYXRoIGQ9Ik0xMSAxNGgyMyIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIvPjwvZz48L3N2Zz4=');
+}
+.pc.wq {
+  background-image: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbD0iI2ZmZiIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik04IDEyYTIgMiAwIDEgMS00IDAgMiAyIDAgMSAxIDQgMHptMTYuNS00LjVhMiAyIDAgMSAxLTQgMCAyIDIgMCAxIDEgNCAwek00MSAxMmEyIDIgMCAxIDEtNCAwIDIgMiAwIDEgMSA0IDB6TTE2IDguNWEyIDIgMCAxIDEtNCAwIDIgMiAwIDEgMSA0IDB6TTMzIDlhMiAyIDAgMSAxLTQgMCAyIDIgMCAxIDEgNCAweiIvPjxwYXRoIGQ9Ik05IDI2YzguNS0xLjUgMjEtMS41IDI3IDBsMi0xMi03IDExVjExbC01LjUgMTMuNS0zLTE1LTMgMTUtNS41LTE0VjI1TDcgMTRsMiAxMnoiIHN0cm9rZS1saW5lY2FwPSJidXR0Ii8+PHBhdGggZD0iTTkgMjZjMCAyIDEuNSAyIDIuNSA0IDEgMS41IDEgMSAuNSAzLjUtMS41IDEtMS41IDIuNS0xLjUgMi41LTEuNSAxLjUuNSAyLjUuNSAyLjUgNi41IDEgMTYuNSAxIDIzIDAgMCAwIDEuNS0xIDAtMi41IDAgMCAuNS0xLjUtMS0yLjUtLjUtMi41LS41LTIgLjUtMy41IDEtMiAyLjUtMiAyLjUtNC04LjUtMS41LTE4LjUtMS41LTI3IDB6IiBzdHJva2UtbGluZWNhcD0iYnV0dCIvPjxwYXRoIGQ9Ik0xMS41IDMwYzMuNS0xIDE4LjUtMSAyMiAwTTEyIDMzLjVjNi0xIDE1LTEgMjEgMCIgZmlsbD0ibm9uZSIvPjwvZz48L3N2Zz4=');
+}
+.pc.wk {
+  background-image: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMi41IDExLjYzVjZNMjAgOGg1IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8+PHBhdGggZD0iTTIyLjUgMjVzNC41LTcuNSAzLTEwLjVjMCAwLTEtMi41LTMtMi41cy0zIDIuNS0zIDIuNWMtMS41IDMgMyAxMC41IDMgMTAuNSIgZmlsbD0iI2ZmZiIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMTEuNSAzN2M1LjUgMy41IDE1LjUgMy41IDIxIDB2LTdzOS00LjUgNi0xMC41Yy00LTYuNS0xMy41LTMuNS0xNiA0VjI3di0zLjVjLTMuNS03LjUtMTMtMTAuNS0xNi00LTMgNiA1IDEwIDUgMTBWMzd6IiBmaWxsPSIjZmZmIi8+PHBhdGggZD0iTTExLjUgMzBjNS41LTMgMTUuNS0zIDIxIDBtLTIxIDMuNWM1LjUtMyAxNS41LTMgMjEgMG0tMjEgMy41YzUuNS0zIDE1LjUtMyAyMSAwIi8+PC9nPjwvc3ZnPg==');
+}
+.pc.bp {
+  background-image: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PHBhdGggZD0iTTIyLjUgOWMtMi4yMSAwLTQgMS43OS00IDQgMCAuODkuMjkgMS43MS43OCAyLjM4QzE3LjMzIDE2LjUgMTYgMTguNTkgMTYgMjFjMCAyLjAzLjk0IDMuODQgMi40MSA1LjAzLTMgMS4wNi03LjQxIDUuNTUtNy40MSAxMy40N2gyM2MwLTcuOTItNC40MS0xMi40MS03LjQxLTEzLjQ3IDEuNDctMS4xOSAyLjQxLTMgMi40MS01LjAzIDAtMi40MS0xLjMzLTQuNS0zLjI4LTUuNjIuNDktLjY3Ljc4LTEuNDkuNzgtMi4zOCAwLTIuMjEtMS43OS00LTQtNHoiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvc3ZnPg==');
+}
+.pc.bb {
+  background-image: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxnIGZpbGw9IiMwMDAiIHN0cm9rZS1saW5lY2FwPSJidXR0Ij48cGF0aCBkPSJNOSAzNmMzLjM5LS45NyAxMC4xMS40MyAxMy41LTIgMy4zOSAyLjQzIDEwLjExIDEuMDMgMTMuNSAyIDAgMCAxLjY1LjU0IDMgMi0uNjguOTctMS42NS45OS0zIC41LTMuMzktLjk3LTEwLjExLjQ2LTEzLjUtMS0zLjM5IDEuNDYtMTAuMTEuMDMtMTMuNSAxLTEuMzU0LjQ5LTIuMzIzLjQ3LTMtLjUgMS4zNTQtMS45NCAzLTIgMy0yeiIvPjxwYXRoIGQ9Ik0xNSAzMmMyLjUgMi41IDEyLjUgMi41IDE1IDAgLjUtMS41IDAtMiAwLTIgMC0yLjUtMi41LTQtMi41LTQgNS41LTEuNSA2LTExLjUtNS0xNS41LTExIDQtMTAuNSAxNC01IDE1LjUgMCAwLTIuNSAxLjUtMi41IDQgMCAwLS41LjUgMCAyeiIvPjxwYXRoIGQ9Ik0yNSA4YTIuNSAyLjUgMCAxIDEtNSAwIDIuNSAyLjUgMCAxIDEgNSAweiIvPjwvZz48cGF0aCBkPSJNMTcuNSAyNmgxME0xNSAzMGgxNW0tNy41LTE0LjV2NU0yMCAxOGg1IiBzdHJva2U9IiNlY2VjZWMiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48L2c+PC9zdmc+');
+}
+.pc.bn {
+  background-image: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMiAxMGMxMC41IDEgMTYuNSA4IDE2IDI5SDE1YzAtOSAxMC02LjUgOC0yMSIgZmlsbD0iIzAwMCIvPjxwYXRoIGQ9Ik0yNCAxOGMuMzggMi45MS01LjU1IDcuMzctOCA5LTMgMi0yLjgyIDQuMzQtNSA0LTEuMDQyLS45NCAxLjQxLTMuMDQgMC0zLTEgMCAuMTkgMS4yMy0xIDItMSAwLTQuMDAzIDEtNC00IDAtMiA2LTEyIDYtMTJzMS44OS0xLjkgMi0zLjVjLS43My0uOTk0LS41LTItLjUtMyAxLTEgMyAyLjUgMyAyLjVoMnMuNzgtMS45OTIgMi41LTNjMSAwIDEgMyAxIDMiIGZpbGw9IiMwMDAiLz48cGF0aCBkPSJNOS41IDI1LjVhLjUuNSAwIDEgMS0xIDAgLjUuNSAwIDEgMSAxIDB6bTUuNDMzLTkuNzVhLjUgMS41IDMwIDEgMS0uODY2LS41LjUgMS41IDMwIDEgMSAuODY2LjV6IiBmaWxsPSIjZWNlY2VjIiBzdHJva2U9IiNlY2VjZWMiLz48cGF0aCBkPSJNMjQuNTUgMTAuNGwtLjQ1IDEuNDUuNS4xNWMzLjE1IDEgNS42NSAyLjQ5IDcuOSA2Ljc1UzM1Ljc1IDI5LjA2IDM1LjI1IDM5bC0uMDUuNWgyLjI1bC4wNS0uNWMuNS0xMC4wNi0uODgtMTYuODUtMy4yNS0yMS4zNC0yLjM3LTQuNDktNS43OS02LjY0LTkuMTktNy4xNmwtLjUxLS4xeiIgZmlsbD0iI2VjZWNlYyIgc3Ryb2tlPSJub25lIi8+PC9nPjwvc3ZnPg==');
+}
+.pc.br {
+  background-image: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik05IDM5aDI3di0zSDl2M3ptMy41LTdsMS41LTIuNWgxN2wxLjUgMi41aC0yMHptLS41IDR2LTRoMjF2NEgxMnoiIHN0cm9rZS1saW5lY2FwPSJidXR0Ii8+PHBhdGggZD0iTTE0IDI5LjV2LTEzaDE3djEzSDE0eiIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMTQgMTYuNUwxMSAxNGgyM2wtMyAyLjVIMTR6TTExIDE0VjloNHYyaDVWOWg1djJoNVY5aDR2NUgxMXoiIHN0cm9rZS1saW5lY2FwPSJidXR0Ii8+PHBhdGggZD0iTTEyIDM1LjVoMjFtLTIwLTRoMTltLTE4LTJoMTdtLTE3LTEzaDE3TTExIDE0aDIzIiBmaWxsPSJub25lIiBzdHJva2U9IiNlY2VjZWMiIHN0cm9rZS13aWR0aD0iMSIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIvPjwvZz48L3N2Zz4=');
+}
+.pc.bq {
+  background-image: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxnIHN0cm9rZT0ibm9uZSI+PGNpcmNsZSBjeD0iNiIgY3k9IjEyIiByPSIyLjc1Ii8+PGNpcmNsZSBjeD0iMTQiIGN5PSI5IiByPSIyLjc1Ii8+PGNpcmNsZSBjeD0iMjIuNSIgY3k9IjgiIHI9IjIuNzUiLz48Y2lyY2xlIGN4PSIzMSIgY3k9IjkiIHI9IjIuNzUiLz48Y2lyY2xlIGN4PSIzOSIgY3k9IjEyIiByPSIyLjc1Ii8+PC9nPjxwYXRoIGQ9Ik05IDI2YzguNS0xLjUgMjEtMS41IDI3IDBsMi41LTEyLjVMMzEgMjVsLS4zLTE0LjEtNS4yIDEzLjYtMy0xNC41LTMgMTQuNS01LjItMTMuNkwxNCAyNSA2LjUgMTMuNSA5IDI2eiIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiLz48cGF0aCBkPSJNOSAyNmMwIDIgMS41IDIgMi41IDQgMSAxLjUgMSAxIC41IDMuNS0xLjUgMS0xLjUgMi41LTEuNSAyLjUtMS41IDEuNS41IDIuNS41IDIuNSA2LjUgMSAxNi41IDEgMjMgMCAwIDAgMS41LTEgMC0yLjUgMCAwIC41LTEuNS0xLTIuNS0uNS0yLjUtLjUtMiAuNS0zLjUgMS0yIDIuNS0yIDIuNS00LTguNS0xLjUtMTguNS0xLjUtMjcgMHoiIHN0cm9rZS1saW5lY2FwPSJidXR0Ii8+PHBhdGggZD0iTTExIDM4LjVhMzUgMzUgMSAwIDAgMjMgMCIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiLz48cGF0aCBkPSJNMTEgMjlhMzUgMzUgMSAwIDEgMjMgMG0tMjEuNSAyLjVoMjBtLTIxIDNhMzUgMzUgMSAwIDAgMjIgMG0tMjMgM2EzNSAzNSAxIDAgMCAyNCAwIiBmaWxsPSJub25lIiBzdHJva2U9IiNlY2VjZWMiLz48L2c+PC9zdmc+');
+}
+.pc.bk {
+  background-image: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMi41IDExLjYzVjYiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMjIuNSAyNXM0LjUtNy41IDMtMTAuNWMwIDAtMS0yLjUtMy0yLjVzLTMgMi41LTMgMi41Yy0xLjUgMyAzIDEwLjUgMyAxMC41IiBmaWxsPSIjMDAwIiBzdHJva2UtbGluZWNhcD0iYnV0dCIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIvPjxwYXRoIGQ9Ik0xMS41IDM3YzUuNSAzLjUgMTUuNSAzLjUgMjEgMHYtN3M5LTQuNSA2LTEwLjVjLTQtNi41LTEzLjUtMy41LTE2IDRWMjd2LTMuNWMtMy41LTcuNS0xMy0xMC41LTE2LTQtMyA2IDUgMTAgNSAxMFYzN3oiIGZpbGw9IiMwMDAiLz48cGF0aCBkPSJNMjAgOGg1IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8+PHBhdGggZD0iTTMyIDI5LjVzOC41LTQgNi4wMy05LjY1QzM0LjE1IDE0IDI1IDE4IDIyLjUgMjQuNWwuMDEgMi4xLS4wMS0yLjFDMjAgMTggOS45MDYgMTQgNi45OTcgMTkuODVjLTIuNDk3IDUuNjUgNC44NTMgOSA0Ljg1MyA5IiBzdHJva2U9IiNlY2VjZWMiLz48cGF0aCBkPSJNMTEuNSAzMGM1LjUtMyAxNS41LTMgMjEgMG0tMjEgMy41YzUuNS0zIDE1LjUtMyAyMSAwbS0yMSAzLjVjNS41LTMgMTUuNS0zIDIxIDAiIHN0cm9rZT0iI2VjZWNlYyIvPjwvZz48L3N2Zz4=');
+}
+.plaque{background:var(--card);margin:14px auto 0;padding:8px 10px;max-width:92%}
+.plaque small{display:block;color:var(--mute)}
+dialog{background:var(--wall);color:var(--ink);border:1px solid var(--gold);width:min(560px,96vw);padding:18px}
+dialog::backdrop{background:#000b}
+dialog .bar{justify-content:center}
+#notes button{min-width:42px;padding:8px}
+</style>
+</head>
+<body>
+<h1>Le musée des pats</h1>
+<form class="bar" id="form">
+  <input id="user" value="Dadouman" aria-label="Pseudo chess.com" required>
+  <button id="go">Extraire mes parties</button>
+  <span id="status" role="status"></span>
+</form>
+<div id="stats"></div>
+<div class="bar" id="tools" hidden>
+  <select id="sort" aria-label="Tri">
+    <option value="best">Les plus impressionnants d’abord</option>
+    <option value="worst">Les plus nuls d’abord</option>
+    <option value="recent">Les plus récents d’abord</option>
+    <option value="save">Les plus gros écarts matériels</option>
+    <option value="plus">Matériel : du plus positif au plus négatif</option>
+    <option value="minus">Matériel : du plus négatif au plus positif</option>
+  </select>
+  <select id="filter" aria-label="Filtre">
+    <option value="all">Tous les pats</option>
+    <option value="got">J’ai été mis pat</option>
+    <option value="gave">J’ai mis pat l’adversaire</option>
+    <option value="todo">Pas encore notés</option>
+  </select>
+  <button id="start">Noter à la chaîne</button>
+  <button id="share">Enregistrer mon musée à partager</button>
+  <button id="restore" hidden>Reprendre ces notes dans ce navigateur</button>
+  <button id="export">Télécharger le classement (CSV)</button>
+</div>
+<div id="grid"></div>
+<dialog id="dlg">
+  <div class="bar"><button id="prevG">Pat précédent</button><button id="close">Fermer</button><button id="nextG">Pat suivant</button></div>
+  <div id="view"></div>
+  <div class="bar"><button id="back">◀ Coup</button><span id="ply"></span><button id="fwd">Coup ▶</button></div>
+  <div class="bar" id="notes"></div>
+  <div class="bar" id="hint"><small>Clavier : 1 à 9 et 0 (= 10) pour noter, ← → pour les coups. 1 = nul, 10 = chef-d’œuvre.</small></div>
+</dialog>
+<script>
+const $=id=>document.getElementById(id);
+// Mode partage : le fichier contient déjà les pats et les notes
+const shared=window.SHARED;
+$('shared')?.remove();
+const SOURCE='<!doctype html>\n'+document.documentElement.outerHTML;
+const V={p:1,n:3,b:3,r:5,q:9,k:0};
+let games=[],notes={},total=0,user='',list=[],cur=0,fens=[],ply=0;
+
+const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+
+async function api(url){
+  for(let i=0;i<5;i++){
+    const r=await fetch(url);
+    if(r.ok) return r.json();
+    if(r.status===404) throw new Error('Pseudo introuvable sur chess.com.');
+    if(r.status!==429) throw new Error('chess.com a répondu '+r.status+'. Réessaie.');
+    await wait(3000*(i+1));
+  }
+  throw new Error('chess.com limite les requêtes. Réessaie dans quelques minutes.');
+}
+
+function parse(g,me){
+  const white=g.white.username.toLowerCase()===me;
+  const rows=g.fen.split(' ')[0].split('/').slice(0,8).join('');
+  let diff=0;
+  for(const c of rows){const t=c.toLowerCase();if(t in V) diff+=V[t]*((c!==t)===white?1:-1)}
+  const got=(g.fen.split(' ')[1]==='w')===white;
+  const opp=white?g.black:g.white;
+  return {url:g.url,fen:g.fen,pgn:g.pgn||'',rules:g.rules,time:g.time_class,end:g.end_time,white,got,diff,opp:opp.username,elo:opp.rating,myElo:(white?g.white:g.black).rating};
+}
+
+$('form').onsubmit=async e=>{
+  e.preventDefault();
+  user=$('user').value.trim().toLowerCase();
+  $('go').disabled=true;
+  try{
+    const {archives}=await api('https://api.chess.com/pub/player/'+encodeURIComponent(user)+'/games/archives');
+    let found=[],count=0;
+    for(let i=0;i<archives.length;i++){
+      $('status').textContent='Mois '+(i+1)+' sur '+archives.length+', '+found.length+' pat(s) trouvé(s)';
+      const month=(await api(archives[i])).games;
+      count+=month.length;
+      for(const g of month) if(g.white.result==='stalemate'||g.black.result==='stalemate') found.push(parse(g,user));
+    }
+    games=found;total=count;notes=load('notes:'+user)||{};
+    save('pats:'+user,{games,total});
+    $('status').textContent='Extraction terminée.';
+    render();
+  }catch(err){
+    $('status').textContent=err instanceof TypeError?'Connexion à chess.com impossible. Vérifie ta connexion et ouvre ce fichier dans Chrome, Edge ou Firefox.':err.message;
+  }
+  $('go').disabled=false;
+};
+
+const cache=new Map();
+function replay(g){
+  if(cache.has(g.url)) return cache.get(g.url);
+  let out=[{fen:g.fen}];
+  try{
+    if(window.Chess&&(g.rules==='chess'||g.rules==='chess960')){
+      const c=new Chess();
+      if(c.load_pgn(g.pgn,{sloppy:true})){
+        const r=new Chess(c.header().FEN),all=[{fen:r.fen()}];
+        for(const m of c.history({verbose:true})){r.move(m.san);all.push({fen:r.fen(),from:m.from,to:m.to})}
+        if(all[all.length-1].fen.split(' ')[0]===g.fen.split(' ')[0]) out=all;
+      }
+    }
+  }catch(e){}
+  cache.set(g.url,out);
+  return out;
+}
+
+// final : affiche le badge ½ sur le roi mis pat
+function board(pos,g,final){
+  const king=final?g.fen.split(' ')[1]+'k':'';
+  const cells=[];
+  pos.fen.split(' ')[0].split('/').slice(0,8).forEach(row=>{
+    for(const c of row.replace(/[^pnbrqk1-8]/gi,'')){
+      if(c>='1'&&c<='8') for(let i=0;i<+c;i++) cells.push('');
+      else cells.push((c===c.toLowerCase()?'b':'w')+c.toLowerCase());
+    }
+  });
+  const sq=cells.map((p,i)=>({p,name:'abcdefgh'[i%8]+(8-Math.floor(i/8)),dark:(Math.floor(i/8)+i)%2}));
+  if(!g.white) sq.reverse();
+  return '<div class="frame"><div class="board">'+sq.map((s,j)=>
+    '<div class="sq'+(s.dark?' d':'')+(s.name===pos.from||s.name===pos.to?' hl':'')+'">'+
+    (s.p?'<span class="pc '+s.p+'"></span>':'')+
+    (j%8===0?'<i>'+s.name[1]+'</i>':'')+(j>55?'<em>'+s.name[0]+'</em>':'')+
+    (s.p&&s.p===king?'<span class="draw">½</span>':'')+'</div>').join('')+'</div></div>';
+}
+
+const date=g=>new Date(g.end*1000).toLocaleDateString('fr-FR');
+const diffTxt=g=>g.diff===0?'matériel égal':(g.diff>0?'+':'')+g.diff+' de matériel';
+function plaque(g){
+  const kind=g.got?(g.diff<0?'Sauvetage par le pat':shared?'Mis pat':'Tu as été mis pat'):(g.diff>0?'Victoire envolée':shared?'A mis pat':'Tu as mis pat');
+  return '<div class="plaque"><b>'+kind+'</b> · '+(notes[g.url]?notes[g.url]+'/10':shared?'non noté':'à noter')+'<small>contre '+g.opp+' ('+g.elo+'), '+date(g)+'</small><small>'+g.time+', '+diffTxt(g)+'</small></div>';
+}
+
+function sorted(){
+  const f=$('filter').value,s=$('sort').value;
+  const l=games.filter(g=>f==='all'||(f==='got'&&g.got)||(f==='gave'&&!g.got)||(f==='todo'&&!notes[g.url]));
+  const n=(g,d)=>notes[g.url]??d;
+  return l.sort((a,b)=>(s==='best'?n(b,0)-n(a,0):s==='worst'?n(a,11)-n(b,11):s==='save'?Math.abs(b.diff)-Math.abs(a.diff):s==='plus'?b.diff-a.diff:s==='minus'?a.diff-b.diff:0)||b.end-a.end);
+}
+
+function render(){
+  const got=games.filter(g=>g.got).length,done=games.filter(g=>notes[g.url]).length;
+  $('stats').textContent=games.length+' parties terminées par pat sur '+total+' ('+(total?(games.length/total*100).toFixed(2):0)+' %). Subis : '+got+'. Infligés : '+(games.length-got)+'. Notés : '+done+'.';
+  $('tools').hidden=!games.length;
+  $('grid').innerHTML='';
+  sorted().forEach((g,i,l)=>{
+    const b=document.createElement('button');
+    b.className='piece';
+    const last=replay(g);
+    b.innerHTML=board(last[last.length-1],g,true)+plaque(g);
+    b.onclick=()=>open(l,i);
+    $('grid').append(b);
+  });
+}
+
+function open(l,i){
+  list=l;cur=i;
+  const g=list[cur];
+  fens=replay(g);
+  ply=fens.length-1;
+  draw();
+  if(!$('dlg').open) $('dlg').showModal();
+}
+
+function draw(){
+  const g=list[cur];
+  const end=ply===fens.length-1;
+  const player=(name,elo,adv)=>'<div class="player"><b>'+name+(elo?' ('+elo+')':'')+'</b><span>'+(adv>0?'+'+adv:'')+'</span></div>';
+  $('view').innerHTML=player(g.opp,g.elo,end?-g.diff:0)+board(fens[ply],g,end)+player(user,g.myElo,end?g.diff:0)+plaque(g)+'<div class="bar"><a style="color:inherit" target="_blank" rel="noopener" href="'+g.url+'">Voir la partie sur chess.com</a></div>';
+  $('ply').textContent=fens.length>1?ply+' / '+(fens.length-1):'position finale seule';
+  $('back').disabled=ply===0;$('fwd').disabled=ply===fens.length-1;
+  $('prevG').disabled=cur===0;$('nextG').disabled=cur===list.length-1;
+  [...$('notes').children].forEach((b,i)=>b.classList.toggle('on',notes[g.url]===i+1));
+}
+
+const step=d=>{ply=Math.max(0,Math.min(fens.length-1,ply+d));draw()};
+const move=d=>{if(list[cur+d]) open(list,cur+d)};
+function rate(n){
+  if(shared) return;
+  const g=list[cur];
+  notes[g.url]=n;save('notes:'+user,notes);draw();
+  setTimeout(()=>{if(list[cur]===g) move(1)},350);
+}
+
+for(let n=1;n<=10;n++){const b=document.createElement('button');b.textContent=n;b.onclick=()=>rate(n);$('notes').append(b)}
+$('back').onclick=()=>step(-1);$('fwd').onclick=()=>step(1);
+$('prevG').onclick=()=>move(-1);$('nextG').onclick=()=>move(1);
+$('close').onclick=()=>$('dlg').close();
+$('dlg').onclose=render;
+$('sort').onchange=$('filter').onchange=render;
+$('start').onclick=()=>{const l=sorted();if(l.length) open(l,Math.max(0,l.findIndex(g=>!notes[g.url])))};
+document.addEventListener('keydown',e=>{
+  if(!$('dlg').open||e.ctrlKey||e.metaKey||e.altKey) return;
+  if(e.key==='ArrowLeft') step(-1);
+  else if(e.key==='ArrowRight') step(1);
+  else if(/^[0-9]$/.test(e.key)) rate(+e.key||10);
+  else return;
+  e.preventDefault();
+});
+$('export').onclick=()=>{
+  const rows=[...games].sort((a,b)=>(notes[b.url]??0)-(notes[a.url]??0));
+  const csv=['note;date;adversaire;subi;ecart_materiel;lien',...rows.map(g=>[notes[g.url]??'',date(g),g.opp,g.got?'oui':'non',g.diff,g.url].join(';'))].join('\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv'}));
+  a.download='classement_pats.csv';a.click();
+};
+
+$('share').onclick=()=>{
+  const data=JSON.stringify({user,games,total,notes}).replace(/</g,'\\u003c');
+  const html=SOURCE.replace('<head>',()=>'<head><script id="shared">window.SHARED='+data+'<\/script>');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([html],{type:'text/html'}));
+  a.download='musee_pats_'+user+'.html';a.click();
+};
+// Restauration : les notes déjà présentes dans le navigateur sont prioritaires
+$('restore').onclick=()=>{
+  save('notes:'+user,{...notes,...(load('notes:'+user)||{})});
+  if(!load('pats:'+user)) save('pats:'+user,{games,total});
+  $('restore').textContent='Notes reprises';
+};
+
+// Recharge la dernière extraction sans rappeler chess.com
+(function(){
+  if(shared){
+    ({user,games,total,notes}=shared);
+    document.querySelector('h1').textContent='Le musée des pats de '+user;
+    $('form').hidden=$('start').hidden=$('share').hidden=$('notes').hidden=$('hint').hidden=true;
+    $('restore').hidden=false;
+    render();
+    return;
+  }
+  user=$('user').value.toLowerCase();
+  const c=load('pats:'+user);
+  if(c){games=c.games;total=c.total;notes=load('notes:'+user)||{};$('status').textContent='Dernière extraction rechargée.';render()}
+})();
+</script>
+</body>
+</html>
