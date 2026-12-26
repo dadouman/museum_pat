@@ -74,12 +74,18 @@ dialog{background:var(--wall);color:var(--ink);border:1px solid var(--gold);widt
 dialog::backdrop{background:#000b}
 dialog .bar{justify-content:center}
 #notes button{min-width:42px;padding:8px}
+.piece{width:100%}
+#intro{font-size:18px;max-width:60ch}
+.cta{display:inline-block;background:var(--gold);color:var(--wall);padding:10px 18px;border-radius:2px;text-decoration:none;font-weight:600}
 </style>
 </head>
 <body>
 <h1>Le musée des pats</h1>
+<div class="bar" id="hero" hidden><a class="cta" href="https://dadouman.github.io/museum_pat/">Crée ton propre musée des pats</a><button id="link">Copier le lien du musée</button></div>
+<p id="intro" hidden></p>
 <form class="bar" id="form">
-  <input id="user" value="Dadouman" aria-label="Pseudo chess.com" required>
+  <input id="user" value="" placeholder="Ton pseudo chess.com" aria-label="Pseudo chess.com">
+  <input id="li" placeholder="Ton pseudo Lichess" aria-label="Pseudo Lichess">
   <button id="go">Extraire mes parties</button>
   <span id="status" role="status"></span>
 </form>
@@ -100,7 +106,7 @@ dialog .bar{justify-content:center}
     <option value="todo">Pas encore notés</option>
   </select>
   <button id="start">Noter à la chaîne</button>
-  <button id="share">Enregistrer mon musée à partager</button>
+  <button id="share">Créer ma page à partager</button>
   <button id="restore" hidden>Reprendre ces notes dans ce navigateur</button>
   <button id="export">Télécharger le classement (CSV)</button>
 </div>
@@ -136,35 +142,93 @@ async function api(url){
   throw new Error('chess.com limite les requêtes. Réessaie dans quelques minutes.');
 }
 
+function material(fen,white){
+  let diff=0;
+  for(const c of fen.split(' ')[0].split('/').slice(0,8).join('')){
+    const t=c.toLowerCase();
+    if(t in V) diff+=V[t]*((c!==t)===white?1:-1);
+  }
+  return diff;
+}
+
 function parse(g,me){
   const white=g.white.username.toLowerCase()===me;
-  const rows=g.fen.split(' ')[0].split('/').slice(0,8).join('');
-  let diff=0;
-  for(const c of rows){const t=c.toLowerCase();if(t in V) diff+=V[t]*((c!==t)===white?1:-1)}
-  const got=(g.fen.split(' ')[1]==='w')===white;
-  const opp=white?g.black:g.white;
-  return {url:g.url,fen:g.fen,pgn:g.pgn||'',rules:g.rules,time:g.time_class,end:g.end_time,white,got,diff,opp:opp.username,elo:opp.rating,myElo:(white?g.white:g.black).rating};
+  const my=white?g.white:g.black,opp=white?g.black:g.white;
+  return {url:g.url,fen:g.fen,pgn:g.pgn||'',rules:g.rules,time:g.time_class,end:g.end_time,white,
+    got:(g.fen.split(' ')[1]==='w')===white,diff:material(g.fen,white),opp:opp.username,elo:opp.rating,me:my.username,myElo:my.rating};
+}
+
+function parseLi(g,me){
+  const white=g.players.white.user?.id===me;
+  const my=white?g.players.white:g.players.black,o=white?g.players.black:g.players.white;
+  // Trait : couleur de départ, inversée après un nombre impair de coups
+  let turn=g.initialFen?.split(' ')[1]||'w';
+  if((g.moves?g.moves.split(' ').length:0)%2) turn=turn==='w'?'b':'w';
+  const fen=g.lastFen.split(' ')[0]+' '+turn;
+  return {url:'https://lichess.org/'+g.id,fen,pgn:g.pgn||'',
+    rules:g.variant==='standard'||g.variant==='fromPosition'?'chess':g.variant,
+    time:g.speed,end:g.lastMoveAt/1000,white,got:(turn==='w')===white,diff:material(fen,white),
+    opp:o.user?.name||(o.aiLevel?'Stockfish niveau '+o.aiLevel:'Anonyme'),elo:o.rating,me:my.user?.name,myElo:my.rating};
+}
+
+// Lichess envoie une partie par ligne, en flux continu
+async function lichess(me,progress){
+  const r=await fetch('https://lichess.org/api/games/user/'+encodeURIComponent(me)+'?pgnInJson=true&lastFen=true&clocks=false&evals=false',{headers:{Accept:'application/x-ndjson'}});
+  if(r.status===404) throw new Error('Pseudo introuvable sur Lichess.');
+  if(r.status===429) throw new Error('Lichess limite les requêtes. Réessaie dans quelques minutes.');
+  if(!r.ok) throw new Error('Lichess a répondu '+r.status+'. Réessaie.');
+  const reader=r.body.getReader(),dec=new TextDecoder(),found=[];
+  let rest='',count=0;
+  for(;;){
+    const {value,done}=await reader.read();
+    const lines=(rest+(done?dec.decode()+'\n':dec.decode(value,{stream:true}))).split('\n');
+    rest=lines.pop();
+    for(const line of lines){
+      if(!line.trim()) continue;
+      const g=JSON.parse(line);count++;
+      if(g.status==='stalemate'&&g.lastFen) found.push(parseLi(g,me));
+    }
+    progress(count,found.length);
+    if(done) return {found,count};
+  }
+}
+
+async function chesscom(me,progress){
+  const {archives}=await api('https://api.chess.com/pub/player/'+encodeURIComponent(me)+'/games/archives');
+  const found=[];
+  let count=0;
+  for(let i=0;i<archives.length;i++){
+    progress(i+1,archives.length,found.length);
+    const month=(await api(archives[i])).games;
+    count+=month.length;
+    for(const g of month) if(g.white.result==='stalemate'||g.black.result==='stalemate') found.push(parse(g,me));
+  }
+  return {found,count};
 }
 
 $('form').onsubmit=async e=>{
   e.preventDefault();
-  user=$('user').value.trim().toLowerCase();
+  const cc=$('user').value.trim().toLowerCase(),li=$('li').value.trim().toLowerCase();
+  if(!cc&&!li){$('status').textContent='Saisis au moins un pseudo.';return}
   $('go').disabled=true;
   try{
-    const {archives}=await api('https://api.chess.com/pub/player/'+encodeURIComponent(user)+'/games/archives');
     let found=[],count=0;
-    for(let i=0;i<archives.length;i++){
-      $('status').textContent='Mois '+(i+1)+' sur '+archives.length+', '+found.length+' pat(s) trouvé(s)';
-      const month=(await api(archives[i])).games;
-      count+=month.length;
-      for(const g of month) if(g.white.result==='stalemate'||g.black.result==='stalemate') found.push(parse(g,user));
+    if(cc){
+      const r=await chesscom(cc,(i,n,p)=>$('status').textContent='Chess.com : mois '+i+' sur '+n+', '+p+' pat(s)');
+      found=r.found;count=r.count;
     }
-    games=found;total=count;notes=load('notes:'+user)||{};
+    if(li){
+      $('status').textContent='Lichess : connexion';
+      const r=await lichess(li,(n,p)=>$('status').textContent='Lichess : '+n+' parties lues, '+p+' pat(s)');
+      found=found.concat(r.found);count+=r.count;
+    }
+    user=cc||li;games=found;total=count;notes=load('notes:'+user)||{};
     save('pats:'+user,{games,total});
+    save('last',cc);save('lastli',li);
     $('status').textContent='Extraction terminée.';
     render();
   }catch(err){
-    $('status').textContent=err instanceof TypeError?'Connexion à chess.com impossible. Vérifie ta connexion et ouvre ce fichier dans Chrome, Edge ou Firefox.':err.message;
+    $('status').textContent=err instanceof TypeError?'Connexion au site d’échecs impossible. Vérifie ta connexion et ouvre ce fichier dans Chrome, Edge ou Firefox.':err.message;
   }
   $('go').disabled=false;
 };
@@ -248,7 +312,7 @@ function draw(){
   const g=list[cur];
   const end=ply===fens.length-1;
   const player=(name,elo,adv)=>'<div class="player"><b>'+name+(elo?' ('+elo+')':'')+'</b><span>'+(adv>0?'+'+adv:'')+'</span></div>';
-  $('view').innerHTML=player(g.opp,g.elo,end?-g.diff:0)+board(fens[ply],g,end)+player(user,g.myElo,end?g.diff:0)+plaque(g)+'<div class="bar"><a style="color:inherit" target="_blank" rel="noopener" href="'+g.url+'">Voir la partie sur chess.com</a></div>';
+  $('view').innerHTML=player(g.opp,g.elo,end?-g.diff:0)+board(fens[ply],g,end)+player(g.me||user,g.myElo,end?g.diff:0)+plaque(g)+'<div class="bar"><a style="color:inherit" target="_blank" rel="noopener" href="'+g.url+'">Voir la partie sur '+(g.url.includes('lichess.org')?'Lichess':'chess.com')+'</a></div>';
   $('ply').textContent=fens.length>1?ply+' / '+(fens.length-1):'position finale seule';
   $('back').disabled=ply===0;$('fwd').disabled=ply===fens.length-1;
   $('prevG').disabled=cur===0;$('nextG').disabled=cur===list.length-1;
@@ -307,11 +371,18 @@ $('restore').onclick=()=>{
     ({user,games,total,notes}=shared);
     document.querySelector('h1').textContent='Le musée des pats de '+user;
     $('form').hidden=$('start').hidden=$('share').hidden=$('notes').hidden=$('hint').hidden=true;
-    $('restore').hidden=false;
+    $('restore').hidden=location.hash!=='#reprendre';
+    $('export').hidden=true;
+    $('hero').hidden=$('intro').hidden=false;
+    $('link').hidden=!location.protocol.startsWith('http');
+    $('link').onclick=()=>navigator.clipboard.writeText(location.href.split('#')[0]).then(()=>$('link').textContent='Lien copié');
+    $('intro').textContent=user+' expose ses pats, des plus impressionnants aux plus nuls. Clique sur un tableau pour rejouer les coups.';
     render();
     return;
   }
-  user=$('user').value.toLowerCase();
+  $('user').value=load('last')??(load('pats:dadouman')?'Dadouman':'');
+  $('li').value=load('lastli')||'';
+  user=($('user').value||$('li').value).toLowerCase();
   const c=load('pats:'+user);
   if(c){games=c.games;total=c.total;notes=load('notes:'+user)||{};$('status').textContent='Dernière extraction rechargée.';render()}
 })();
