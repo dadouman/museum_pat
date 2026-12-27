@@ -104,6 +104,10 @@ dialog .bar{justify-content:center}
     <option value="got">J’ai été mis pat</option>
     <option value="gave">J’ai mis pat l’adversaire</option>
     <option value="todo">Pas encore notés</option>
+    <option value="cat:t">Théoriques</option>
+    <option value="cat:marlou">Sauvetages marlous</option>
+    <option value="cat:inatt">Sauvetages d’inattention</option>
+    <option value="cat:autre">Autres</option>
   </select>
   <button id="start">Noter à la chaîne</button>
   <button id="share">Créer ma page à partager</button>
@@ -116,12 +120,13 @@ dialog .bar{justify-content:center}
   <div id="view"></div>
   <div class="bar"><button id="back">◀ Coup</button><span id="ply"></span><button id="fwd">Coup ▶</button></div>
   <div class="bar" id="notes"></div>
+  <div class="bar"><select id="cat" aria-label="Catégorie du pat"></select><button id="sharePat">Partager ce pat</button></div>
   <div class="bar" id="hint"><small>Clavier : 1 à 9 et 0 (= 10) pour noter, ← → pour les coups. 1 = nul, 10 = chef-d’œuvre.</small></div>
 </dialog>
 <script>
 const $=id=>document.getElementById(id);
 // Mode partage : le fichier contient déjà les pats et les notes
-const shared=window.SHARED;
+const shared=window.SHARED||fromHash();
 $('shared')?.remove();
 const SOURCE='<!doctype html>\n'+document.documentElement.outerHTML;
 const V={p:1,n:3,b:3,r:5,q:9,k:0};
@@ -229,11 +234,12 @@ $('form').onsubmit=async e=>{
       const r=await lichess(li,(n,p)=>$('status').textContent='Lichess : '+n+' parties lues, '+p+' pat(s)');
       found=found.concat(r.found);count+=r.count;
     }
-    user=cc||li;games=found;total=count;notes=load('notes:'+user)||{};
+    user=cc||li;games=found;total=count;notes=load('notes:'+user)||{};tags=load('tags:'+user)||{};sf=load('sf:'+user)||{};
     save('pats:'+user,{games,total});
     save('last',cc);save('lastli',li);
     $('status').textContent='Extraction terminée.'+(failed.length?' Mois non récupérés par chess.com : '+failed.join(', ')+'.':'');
     render();
+    classify();
   }catch(err){
     $('status').textContent=err instanceof TypeError?'Connexion au site d’échecs impossible. Vérifie ta connexion et ouvre ce fichier dans Chrome, Edge ou Firefox.':err.message;
   }
@@ -243,13 +249,13 @@ $('form').onsubmit=async e=>{
 const cache=new Map();
 function replay(g){
   if(cache.has(g.url)) return cache.get(g.url);
-  let out=[{fen:g.fen}];
+  let out=g.pos||[{fen:g.fen}];
   try{
     if(window.Chess&&(g.rules==='chess'||g.rules==='chess960')){
       const c=new Chess();
       if(c.load_pgn(g.pgn,{sloppy:true})){
         const r=new Chess(c.header().FEN),all=[{fen:r.fen()}];
-        for(const m of c.history({verbose:true})){r.move(m.san);all.push({fen:r.fen(),from:m.from,to:m.to})}
+        for(const m of c.history({verbose:true})){r.move(m.san);all.push({fen:r.fen(),from:m.from,to:m.to,cap:m.captured,color:m.color})}
         if(all[all.length-1].fen.split(' ')[0]===g.fen.split(' ')[0]) out=all;
       }
     }
@@ -281,12 +287,95 @@ const date=g=>new Date(g.end*1000).toLocaleDateString('fr-FR');
 const diffTxt=g=>g.diff===0?'matériel égal':(g.diff>0?'+':'')+g.diff+' de matériel';
 function plaque(g){
   const kind=g.got?(g.diff<0?'Sauvetage par le pat':shared?'Mis pat':'Tu as été mis pat'):(g.diff>0?'Victoire envolée':shared?'A mis pat':'Tu as mis pat');
-  return '<div class="plaque"><b>'+kind+'</b> · '+(notes[g.url]?notes[g.url]+'/10':shared?'non noté':'à noter')+'<small>contre '+g.opp+' ('+g.elo+'), '+date(g)+'</small><small>'+g.time+', '+diffTxt(g)+'</small></div>';
+  return '<div class="plaque"><b>'+kind+'</b> · '+CATS[cat(g)]+' · '+(notes[g.url]?notes[g.url]+'/10':shared?'non noté':'à noter')+'<small>contre '+g.opp+' ('+g.elo+'), '+date(g)+'</small><small>'+g.time+', '+diffTxt(g)+'</small></div>';
+}
+
+const CATS={t2:'Théorique en 2',t3:'Théorique en 3',t4:'Théorique en 4',t5:'Théorique en 5',marlou:'Sauvetage marlou',inatt:'Sauvetage d’inattention',autre:'Autre'};
+let tags={};
+// Proposition automatique : pièce offerte puis prise dans les derniers coups = marlou
+function auto(g){
+  if((g.got?g.diff:-g.diff)>=0) return 'autre';
+  const stale=g.fen.split(' ')[1],m=replay(g).slice(-7);
+  const sac=m.some((x,i)=>i>0&&x.cap&&x.cap!=='p'&&x.color!==stale&&x.to===m[i-1].to);
+  return sac?'marlou':'inatt';
+}
+const cat=g=>tags[g.url]||sf[g.url]||auto(g);
+
+// Classement par Stockfish, exécuté dans le navigateur
+const ENGINE='https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js';
+let sf={},engine,busy=false;
+function evaluate(fen){
+  engine=engine||new Worker(URL.createObjectURL(new Blob(['importScripts("'+ENGINE+'")'],{type:'text/javascript'})));
+  return new Promise((res,rej)=>{
+    let score=0;
+    const t=setTimeout(()=>rej(new Error('délai')),30000);
+    engine.onerror=()=>{clearTimeout(t);rej(new Error('moteur'))};
+    engine.onmessage=e=>{
+      const s=String(e.data),m=s.match(/score (cp|mate) (-?\d+)/);
+      if(m) score=m[1]==='cp'?+m[2]:(+m[2]>0?10000:-10000);
+      if(s.startsWith('bestmove')){clearTimeout(t);res(score)}
+    };
+    engine.postMessage('position fen '+fen);
+    engine.postMessage('go depth 12');
+  });
+}
+// On remonte la partie tant que la position reste nulle pour le moteur
+async function verdict(g,pos){
+  if(auto(g)==='marlou') return 'marlou';
+  const stale=g.fen.split(' ')[1];
+  let d=0,winnerScore=0;
+  for(let i=pos.length-2;i>=0&&d<10;i--,d++){
+    const s=await evaluate(pos[i].fen);
+    if(Math.abs(s)>80){winnerScore=pos[i].fen.split(' ')[1]===stale?-s:s;break}
+  }
+  if(d>=3) return 't'+Math.min(Math.ceil(d/2),5);
+  return winnerScore>0?'inatt':'autre';
+}
+async function classify(){
+  if(busy||shared) return;
+  busy=true;
+  const who=user,todo=games.filter(g=>!sf[g.url]&&g.rules==='chess');
+  try{
+    for(let i=0;i<todo.length&&user===who;i++){
+      $('status').textContent='Stockfish analyse le pat '+(i+1)+' sur '+todo.length;
+      const pos=replay(todo[i]);
+      if(pos.length<2) continue;
+      const v=await verdict(todo[i],pos);
+      if(user!==who) break;
+      sf[todo[i].url]=v;save('sf:'+who,sf);
+      if(i%10===9&&!$('dlg').open) render();
+    }
+    if(todo.length) $('status').textContent='Classement Stockfish terminé.';
+    if(!$('dlg').open) render();
+  }catch(e){
+    $('status').textContent='Stockfish indisponible : classement approximatif.';
+    if(engine){engine.terminate();engine=undefined}
+  }
+  busy=false;
+  if(user!==who) classify();
+}
+
+// Lien autonome : le pat et ses derniers coups sont contenus dans l'adresse
+function fromHash(){
+  if(!location.hash.startsWith('#pat=')) return;
+  try{
+    const d=JSON.parse(decodeURIComponent(atob(location.hash.slice(5))));
+    return {single:true,user:d.g.me,games:[d.g],total:0,notes:d.note?{[d.g.url]:d.note}:{},tags:{[d.g.url]:d.cat}};
+  }catch(e){}
+}
+async function sharePat(){
+  const g=list[cur];
+  const data={g:{...g,pgn:'',me:g.me||user,pos:replay(g).slice(-7)},note:notes[g.url],cat:cat(g)};
+  const url='https://dadouman.github.io/museum_pat/#pat='+btoa(encodeURIComponent(JSON.stringify(data)));
+  try{
+    if(navigator.share) await navigator.share({title:'Un pat à voir',url});
+    else{await navigator.clipboard.writeText(url);$('sharePat').textContent='Lien copié'}
+  }catch(e){if(e.name!=='AbortError') $('sharePat').textContent='Partage impossible'}
 }
 
 function sorted(){
   const f=$('filter').value,s=$('sort').value;
-  const l=games.filter(g=>f==='all'||(f==='got'&&g.got)||(f==='gave'&&!g.got)||(f==='todo'&&!notes[g.url]));
+  const l=games.filter(g=>f==='all'||(f==='got'&&g.got)||(f==='gave'&&!g.got)||(f==='todo'&&!notes[g.url])||(f.startsWith('cat:')&&cat(g).startsWith(f.slice(4))));
   const n=(g,d)=>notes[g.url]??d;
   return l.sort((a,b)=>(s==='best'?n(b,0)-n(a,0):s==='worst'?n(a,11)-n(b,11):s==='save'?Math.abs(b.diff)-Math.abs(a.diff):s==='plus'?b.diff-a.diff:s==='minus'?a.diff-b.diff:0)||b.end-a.end);
 }
@@ -320,6 +409,9 @@ function draw(){
   const end=ply===fens.length-1;
   const player=(name,elo,adv)=>'<div class="player"><b>'+name+(elo?' ('+elo+')':'')+'</b><span>'+(adv>0?'+'+adv:'')+'</span></div>';
   $('view').innerHTML=player(g.opp,g.elo,end?-g.diff:0)+board(fens[ply],g,end)+player(g.me||user,g.myElo,end?g.diff:0)+plaque(g)+'<div class="bar"><a style="color:inherit" target="_blank" rel="noopener" href="'+g.url+'">Voir la partie sur '+(g.url.includes('lichess.org')?'Lichess':'chess.com')+'</a></div>';
+  $('cat').value=tags[g.url]||'';
+  $('cat').options[0].textContent='Auto : '+CATS[sf[g.url]||auto(g)];
+  $('sharePat').textContent='Partager ce pat';
   $('ply').textContent=fens.length>1?ply+' / '+(fens.length-1):'position finale seule';
   $('back').disabled=ply===0;$('fwd').disabled=ply===fens.length-1;
   $('prevG').disabled=cur===0;$('nextG').disabled=cur===list.length-1;
@@ -336,6 +428,13 @@ function rate(n){
 }
 
 for(let n=1;n<=10;n++){const b=document.createElement('button');b.textContent=n;b.onclick=()=>rate(n);$('notes').append(b)}
+for(const [k,v] of [['','Auto'],...Object.entries(CATS)]) $('cat').add(new Option(v,k));
+$('cat').onchange=()=>{
+  const g=list[cur];
+  if($('cat').value) tags[g.url]=$('cat').value; else delete tags[g.url];
+  save('tags:'+user,tags);$('cat').blur();draw();
+};
+$('sharePat').onclick=sharePat;
 $('back').onclick=()=>step(-1);$('fwd').onclick=()=>step(1);
 $('prevG').onclick=()=>move(-1);$('nextG').onclick=()=>move(1);
 $('close').onclick=()=>$('dlg').close();
@@ -343,7 +442,7 @@ $('dlg').onclose=render;
 $('sort').onchange=$('filter').onchange=render;
 $('start').onclick=()=>{const l=sorted();if(l.length) open(l,Math.max(0,l.findIndex(g=>!notes[g.url])))};
 document.addEventListener('keydown',e=>{
-  if(!$('dlg').open||e.ctrlKey||e.metaKey||e.altKey) return;
+  if(!$('dlg').open||e.target.tagName==='SELECT'||e.ctrlKey||e.metaKey||e.altKey) return;
   if(e.key==='ArrowLeft') step(-1);
   else if(e.key==='ArrowRight') step(1);
   else if(/^[0-9]$/.test(e.key)) rate(+e.key||10);
@@ -359,7 +458,7 @@ $('export').onclick=()=>{
 };
 
 $('share').onclick=()=>{
-  const data=JSON.stringify({user,games,total,notes}).replace(/</g,'\\u003c');
+  const data=JSON.stringify({user,games,total,notes,tags,sf}).replace(/</g,'\\u003c');
   const html=SOURCE.replace('<head>',()=>'<head><script id="shared">window.SHARED='+data+'<\/script>');
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([html],{type:'text/html'}));
@@ -376,6 +475,7 @@ $('restore').onclick=()=>{
 (function(){
   if(shared){
     ({user,games,total,notes}=shared);
+    tags=shared.tags||{};sf=shared.sf||{};$('cat').hidden=true;
     document.querySelector('h1').textContent='Le musée des pats de '+user;
     $('form').hidden=$('start').hidden=$('share').hidden=$('notes').hidden=$('hint').hidden=true;
     $('restore').hidden=location.hash!=='#reprendre';
@@ -385,13 +485,19 @@ $('restore').onclick=()=>{
     $('link').onclick=()=>navigator.clipboard.writeText(location.href.split('#')[0]).then(()=>$('link').textContent='Lien copié');
     $('intro').textContent=user+' expose ses pats, des plus impressionnants aux plus nuls. Clique sur un tableau pour rejouer les coups.';
     render();
+    if(shared.single){
+      $('tools').hidden=$('stats').hidden=$('link').hidden=$('restore').hidden=true;
+      document.querySelector('h1').textContent='Un pat de '+user;
+      $('intro').textContent='Rejoue les derniers coups, puis va créer ton propre musée.';
+      open(games,0);
+    }
     return;
   }
   $('user').value=load('last')??(load('pats:dadouman')?'Dadouman':'');
   $('li').value=load('lastli')||'';
   user=($('user').value||$('li').value).toLowerCase();
   const c=load('pats:'+user);
-  if(c){games=c.games;total=c.total;notes=load('notes:'+user)||{};$('status').textContent='Dernière extraction rechargée.';render()}
+  if(c){games=c.games;total=c.total;notes=load('notes:'+user)||{};tags=load('tags:'+user)||{};sf=load('sf:'+user)||{};$('status').textContent='Dernière extraction rechargée.';render();classify()}
 })();
 </script>
 </body>
