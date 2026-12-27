@@ -114,6 +114,18 @@ dialog[open]{height:min(860px,calc(100dvh - 16px));max-height:none;overflow:hidd
 #notes button{min-width:0;padding:0}
 .nav button{flex:none}
 .nav select{flex:1;min-width:0}
+#charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.chart{background:var(--card);border-radius:10px;padding:12px}
+.chart h2{font:600 15px/1.3 'Instrument Sans',system-ui,sans-serif;margin:0 0 8px}
+.hbar{display:grid;grid-template-columns:minmax(0,45%) 1fr auto;gap:8px;align-items:center;width:100%;font-size:13px;padding:4px 0;text-align:left;background:none;border:0;min-height:0}
+button.hbar{min-height:36px}
+.hbar .lab{overflow-wrap:anywhere}
+.track{height:10px;background:var(--wall);border-radius:5px;overflow:hidden}
+.track i{display:block;height:100%;background:var(--gold)}
+.donut{width:120px;height:120px;border-radius:50%;margin:0 auto;display:grid;place-items:center}
+.donut span{width:76px;height:76px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-weight:600}
+.chart p{font-size:13px;text-align:center;margin:8px 0 0}
+#q{flex:1 1 100%}
 @media(max-height:600px){#info{display:none}}
 </style>
 </head>
@@ -130,7 +142,9 @@ dialog[open]{height:min(860px,calc(100dvh - 16px));max-height:none;overflow:hidd
 </details>
 <div id="status" role="status"></div>
 <div id="stats"></div>
+<details id="viz" hidden><summary>Statistiques des pats</summary><div id="charts"></div></details>
 <div class="bar" id="tools" hidden>
+  <input id="q" type="search" placeholder="Chercher un adversaire" aria-label="Chercher un adversaire" autocomplete="off">
   <select id="sort" aria-label="Tri">
     <option value="best">Les plus impressionnants d’abord</option>
     <option value="worst">Les plus nuls d’abord</option>
@@ -420,7 +434,7 @@ async function sharePat(){
 
 function sorted(){
   const f=$('filter').value,s=$('sort').value;
-  const l=games.filter(g=>f==='all'||(f==='got'&&g.got)||(f==='gave'&&!g.got)||(f==='todo'&&!notes[g.url])||(f.startsWith('cat:')&&cat(g).startsWith(f.slice(4))));
+  const l=games.filter(g=>f==='all'||(f==='got'&&g.got)||(f==='gave'&&!g.got)||(f==='todo'&&!notes[g.url])||(f.startsWith('cat:')&&cat(g).startsWith(f.slice(4)))).filter(g=>g.opp.toLowerCase().includes($('q').value.trim().toLowerCase()));
   const n=(g,d)=>notes[g.url]??d;
   return l.sort((a,b)=>(s==='best'?n(b,0)-n(a,0):s==='worst'?n(a,11)-n(b,11):s==='save'?Math.abs(b.diff)-Math.abs(a.diff):s==='plus'?b.diff-a.diff:s==='minus'?a.diff-b.diff:0)||b.end-a.end);
 }
@@ -435,13 +449,54 @@ $('view').addEventListener('touchend',e=>{
   if(Math.abs(dx)>60&&Math.abs(dx)>2*Math.abs(dy)) move(dx<0?1:-1);
 });
 
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls) e.className=cls;if(text!==undefined) e.textContent=text;return e};
+function count(key){
+  const m=new Map();
+  for(const g of games){const k=key(g);m.set(k,(m.get(k)||0)+1)}
+  return [...m];
+}
+function chart(title,rows,onPick){
+  const box=el('section','chart'),max=Math.max(1,...rows.map(r=>r[1]));
+  box.append(el('h2','',title));
+  for(const [label,v] of rows){
+    const row=el(onPick?'button':'div','hbar'),track=el('span','track'),fill=el('i');
+    fill.style.width=(v/max*100)+'%';track.append(fill);
+    row.append(el('span','lab',label),track,el('b','',v));
+    if(onPick) row.onclick=()=>onPick(label);
+    box.append(row);
+  }
+  return box;
+}
+function drawStats(){
+  $('viz').hidden=!games.length||!!shared?.single;
+  if($('viz').hidden) return;
+  const got=games.filter(g=>g.got).length,pct=got/games.length*100;
+  const donut=el('section','chart'),ring=el('div','donut');
+  ring.style.background='conic-gradient(var(--gold) 0 '+pct+'%,var(--d) 0)';
+  ring.append(el('span','',Math.round(pct)+' %'));
+  donut.append(el('h2','','Subis ou infligés'),ring,el('p','','Or : subis ('+got+'). Vert : infligés ('+(games.length-got)+').'));
+  const byCount=(a,b)=>b[1]-a[1];
+  const material=g=>g.diff<=-5?'Retard de 5 ou plus':g.diff<0?'Retard de 1 à 4':g.diff===0?'Égalité':g.diff<5?'Avance de 1 à 4':'Avance de 5 ou plus';
+  const order=['Retard de 5 ou plus','Retard de 1 à 4','Égalité','Avance de 1 à 4','Avance de 5 ou plus'];
+  $('charts').replaceChildren(donut,
+    chart('Par catégorie',count(g=>CATS[cat(g)]).sort(byCount)),
+    chart('Par année',count(g=>String(new Date(g.end*1000).getFullYear())).sort()),
+    chart('Par cadence',count(g=>g.time).sort(byCount)),
+    chart('Écart matériel au moment du pat',count(material).sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0]))),
+    chart('Adversaires les plus fréquents',count(g=>g.opp).sort(byCount).slice(0,5),name=>{
+      $('q').value=name;$('filter').value='all';render();$('tools').scrollIntoView({behavior:'smooth'});
+    }));
+}
+
 function render(){
   if(games.length&&!$('acc').dataset.done){$('acc').open=false;$('acc').dataset.done=1}
   $('acc').hidden=!!shared;$('more').hidden=!!shared;
   const got=games.filter(g=>g.got).length,done=games.filter(g=>notes[g.url]).length;
   $('stats').textContent=games.length+' parties terminées par pat sur '+total+' ('+(total?(games.length/total*100).toFixed(2):0)+' %). Subis : '+got+'. Infligés : '+(games.length-got)+'. Notés : '+done+'.';
   $('tools').hidden=!games.length;
+  drawStats();
   $('grid').innerHTML='';
+  if(games.length&&!sorted().length) $('grid').append(el('p','','Aucun pat ne correspond.'));
   sorted().forEach((g,i,l)=>{
     const b=document.createElement('button');
     b.className='piece';
@@ -507,7 +562,7 @@ $('back').onclick=()=>step(-1);$('fwd').onclick=()=>step(1);
 $('prevG').onclick=()=>move(-1);$('nextG').onclick=()=>move(1);
 $('close').onclick=()=>$('dlg').close();
 $('dlg').onclose=()=>{stop();render()};
-$('sort').onchange=$('filter').onchange=render;
+$('sort').onchange=$('filter').onchange=$('q').oninput=render;
 $('start').onclick=()=>{const l=sorted();if(l.length) open(l,Math.max(0,l.findIndex(g=>!notes[g.url])))};
 document.addEventListener('keydown',e=>{
   if(!$('dlg').open||e.target.tagName==='SELECT'||e.ctrlKey||e.metaKey||e.altKey) return;
