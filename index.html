@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Le musée des pats</title>
-<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&family=Lilita+One&family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
 <style>
 :root{color-scheme:light;--wall:#dfe5df;--card:#f8f9f6;--ink:#17261f;--mute:#56665e;--gold:#a8843a;--l:#e9dfc8;--d:#7d9180}
@@ -586,23 +586,31 @@ function pieceImage(code){
 async function makeBilan(){
   const c=el('canvas');c.width=1080;c.height=1512;
   const x=c.getContext('2d');
-  const text=(t,px,py,size,color,align,weight,max)=>{x.font=(weight||800)+' '+size+'px system-ui,sans-serif';x.fillStyle=color||'#fff';x.textAlign=align||'center';x.fillText(t,px,py,max||900)};
-  const box=(px,py,w,ht,r,fill)=>{x.beginPath();x.moveTo(px+r,py);x.arcTo(px+w,py,px+w,py+ht,r);x.arcTo(px+w,py+ht,px,py+ht,r);x.arcTo(px,py+ht,px,py,r);x.arcTo(px,py,px+w,py,r);x.closePath();x.fillStyle=fill;x.fill()};
-  const holo=x.createLinearGradient(0,0,1080,1512);
-  ['#ff5fa2','#ffd45c','#5cf2c2','#6aa8ff','#c76bff','#ff5fa2'].forEach((col,i)=>holo.addColorStop(i/5,col));
+  try{await document.fonts.load('80px "Lilita One"')}catch(e){}
+  const FUN='"Lilita One","Arial Rounded MT Bold",system-ui,sans-serif';
+  const text=(t,px,py,size,color,align,font,max)=>{x.font=(font||size+'px '+FUN);x.fillStyle=color;x.textAlign=align||'center';x.fillText(t,px,py,max||860)};
+  const path=(px,py,w,ht,r)=>{x.beginPath();x.moveTo(px+r,py);x.arcTo(px+w,py,px+w,py+ht,r);x.arcTo(px+w,py+ht,px,py+ht,r);x.arcTo(px,py+ht,px,py,r);x.arcTo(px,py,px+w,py,r);x.closePath()};
+  const box=(px,py,w,ht,r,fill)=>{path(px,py,w,ht,r);x.fillStyle=fill;x.fill()};
+  const grad=(y0,y1,x1,cols)=>{const g=x.createLinearGradient(0,y0,x1,y1);cols.forEach((col,i)=>g.addColorStop(i/(cols.length-1),col));return g};
+  const star=(cx,cy,r1,r2,points,fill)=>{x.beginPath();for(let i=0;i<points*2;i++){const r=i%2?r2:r1,a=Math.PI*i/points;x.lineTo(cx+r*Math.cos(a),cy+r*Math.sin(a))}x.closePath();x.fillStyle=fill;x.fill()};
 
   const n=games.length,got=games.filter(g=>g.got).length,gave=n-got;
-  const [rarity,stars,rcolor]=n>=75?['LÉGENDAIRE','★★★★','#ffd45c']:n>=30?['ÉPIQUE','★★★','#d79bff']:n>=10?['RARE','★★','#7fbcff']:['COMMUNE','★','#c9c4dd'];
-  const title=got/n>=0.6?'Houdini du pat':gave/n>=0.6?'Gaffeur royal':'Équilibriste du pat';
+  // Rareté : nom, étoiles, métal du cadre, fond haut, fond bas
+  const [rarity,stars,metal,top,bottom]=
+    n>=75?['LÉGENDAIRE','★★★★',['#fff3b0','#d99a1c','#fff7cf','#b9780a','#ffe27a'],'#ff5a36','#7a0f4f']:
+    n>=30?['ÉPIQUE','★★★',['#f5d0ff','#9b4dff','#ffd6f5','#6a2bd9','#e7b8ff'],'#8b3dff','#23105c']:
+    n>=10?['RARE','★★',['#e8fbff','#3aa0e8','#ffffff','#1f6fc4','#b5ecff'],'#00b4c6','#10246b']:
+    ['COMMUNE','★',['#f4f1ea','#9a968c','#ffffff','#7d796f','#dedad0'],'#4f8a5b','#17352a'];
+  const title=got/n>=0.6?'HOUDINI DU PAT':gave/n>=0.6?'GAFFEUR ROYAL':'ÉQUILIBRISTE DU PAT';
 
   x.fillStyle='#0b0720';x.fillRect(0,0,1080,1512);
-  box(24,24,1032,1464,60,holo);
-  box(50,50,980,1412,40,'#1d1240');
-  text(user,90,145,64,'#fff','left',800,620);
-  text(n+(n>1?' PATS':' PAT'),990,145,52,'#ffd45c','right');
-  text(title,90,205,36,rcolor,'left');
+  box(16,16,1048,1480,64,grad(0,1512,1080,metal));
+  box(52,52,976,1408,38,grad(52,1460,0,[top,bottom]));
+  text(user,90,145,76,'#fff','left',null,640);
+  text(n,890,148,96,'#ffe45c','right');
+  text(n>1?'PATS':'PAT',990,145,34,'#fff','right');
 
-  // Illustration : le pat le mieux noté, à défaut le plus récent
+  // Fenêtre d'illustration : rayons, échiquier penché, autocollants
   const best=[...games].sort((a,b)=>(notes[b.url]||0)-(notes[a.url]||0)||b.end-a.end)[0];
   const squares=[];
   for(const row of replay(best).slice(-1)[0].fen.split(' ')[0].split('/').slice(0,8))
@@ -613,32 +621,50 @@ async function makeBilan(){
   if(!best.white) squares.reverse();
   const images={};
   for(const code of new Set(squares.filter(Boolean))) images[code]=await pieceImage(code);
-  box(176,236,728,728,20,holo);
+  box(76,176,928,748,28,grad(176,924,1080,metal));
+  x.save();path(88,188,904,724,18);x.clip();
+  x.fillStyle='#1a0f3d';x.fillRect(88,188,904,724);
+  x.translate(540,550);
+  for(let i=0;i<24;i+=2){x.beginPath();x.moveTo(0,0);x.arc(0,0,700,i*Math.PI/12,(i+1)*Math.PI/12);x.fillStyle=top;x.globalAlpha=.55;x.fill()}
+  x.globalAlpha=1;x.rotate(-.08);
+  x.shadowColor='rgba(0,0,0,.6)';x.shadowBlur=45;x.shadowOffsetY=22;
+  x.fillStyle='#fff';x.fillRect(-312,-312,624,624);
+  x.shadowColor='transparent';
   squares.forEach((code,i)=>{
-    const px=188+(i%8)*88,py=248+Math.floor(i/8)*88;
-    x.fillStyle=(Math.floor(i/8)+i)%2?'#739552':'#ebecd0';x.fillRect(px,py,88,88);
-    if(code&&images[code]) x.drawImage(images[code],px,py,88,88);
+    const px=-300+(i%8)*75,py=-300+Math.floor(i/8)*75;
+    x.fillStyle=(Math.floor(i/8)+i)%2?'#739552':'#ebecd0';x.fillRect(px,py,75,75);
+    if(code&&images[code]) x.drawImage(images[code],px,py,75,75);
   });
-  // Reflet brillant
-  const shine=x.createLinearGradient(188,248,892,952);
-  [[0,0],[.42,0],[.5,.28],[.58,0],[1,0]].forEach(([s,o])=>shine.addColorStop(s,'rgba(255,255,255,'+o+')'));
-  x.fillStyle=shine;x.fillRect(188,248,704,704);
-  text((notes[best.url]?'Plus beau pat':'Dernier pat')+' · contre '+best.opp,540,1012,30,'#c9c4dd','center',600);
+  x.restore();
+  x.save();x.translate(938,290);x.rotate(.22);x.scale(.78,.78);
+  star(0,0,122,88,14,'#ffe45c');text('PAT !',0,22,62,'#e0245e');x.restore();
+  x.save();x.translate(150,835);x.rotate(-.2);x.scale(.82,.82);
+  star(0,0,78,78,20,'#fff');text('½',0,30,88,'#1a0f3d');x.restore();
 
-  [['ATTAQUE',gave,'#ff5fa2'],['FUITE',got,'#5cf2c2'],['CHEF-D’ŒUVRE',notes[best.url]?notes[best.url]+'/10':'?','#ffd45c']].forEach(([label,v,col],i)=>{
-    const px=90+i*307;
-    box(px,1045,286,150,24,'#2d1f5e');
-    text(v,px+143,1125,72,col);
-    text(label,px+143,1173,26,'#c9c4dd','center',700,260);
+  box(120,892,840,76,38,'#ffe45c');
+  text(title,540,946,48,'#1a0f3d','center',null,780);
+
+  box(80,992,920,370,28,'#fff6e0');
+  const it='italic 500 28px system-ui,sans-serif',ink='#1a0f3d';
+  [['Étouffoir',gave,'Enferme le roi adverse sans le mettre en échec.','#e0245e'],['Grande évasion',got,'Plus un coup à jouer : demi-point sauvé.','#0a8f6c']].forEach(([name,v,desc,col],i)=>{
+    const py=1056+i*124;
+    text(name,120,py,50,ink,'left');
+    text(v,960,py+20,76,col,'right');
+    text(desc,120,py+40,28,'#6b5f80','left',it,720);
+    x.fillStyle='#e6d9b8';x.fillRect(120,py+64,840,3);
   });
   const m=new Map();for(const g of games){const k=CATS[cat(g)];m.set(k,(m.get(k)||0)+1)}
-  [...m].sort((a,b)=>b[1]-a[1]).slice(0,3).forEach(([label,v],i)=>{
-    const py=1252+i*52;
-    text(label,100,py,32,'#fff','left',600);
-    text('× '+v,980,py,32,rcolor,'right');
-  });
-  text(stars+' '+rarity+' '+stars,540,1405,34,rcolor);
-  text('Crée ta carte : '+SITE.slice(8),540,1446,26,'#c9c4dd','center',500);
+  const fav=[...m].sort((a,b)=>b[1]-a[1])[0][0];
+  text('Spécialité : '+fav,540,1298,32,ink,'center','700 32px system-ui,sans-serif',840);
+  text((notes[best.url]?'Chef-d’œuvre '+notes[best.url]+'/10':'Dernier pat')+', contre '+best.opp,540,1340,28,'#6b5f80','center',it,840);
+
+  text(stars+' '+rarity,90,1412,38,'#ffe45c','left');
+  text('n° '+String(n).padStart(3,'0'),990,1412,38,'#fff','right');
+  text('Crée ta carte : '+SITE.slice(8),540,1448,24,'#fff','center','600 24px system-ui,sans-serif');
+  // Reflet holographique sur toute la carte
+  const shine=x.createLinearGradient(0,0,1080,1512);
+  [[0,0],[.3,0],[.38,.16],[.44,0],[.62,0],[.66,.1],[.7,0],[1,0]].forEach(([s,o])=>shine.addColorStop(s,'rgba(255,255,255,'+o+')'));
+  box(16,16,1048,1480,64,shine);
   return new Promise(res=>c.toBlob(res,'image/png'));
 }
 $('bilan').onclick=async()=>{
