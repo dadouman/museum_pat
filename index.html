@@ -195,15 +195,22 @@ async function lichess(me,progress){
 
 async function chesscom(me,progress){
   const {archives}=await api('https://api.chess.com/pub/player/'+encodeURIComponent(me)+'/games/archives');
-  const found=[];
+  const found=[],failed=[];
   let count=0;
   for(let i=0;i<archives.length;i++){
     progress(i+1,archives.length,found.length);
-    const month=(await api(archives[i])).games;
+    // Un mois indisponible ne doit pas faire échouer toute l'extraction
+    let month;
+    try{month=(await api(archives[i])).games}
+    catch(e){
+      await wait(2000);
+      try{month=(await api(archives[i])).games}
+      catch(e2){failed.push(archives[i].split('/').slice(-2).reverse().join('/'));continue}
+    }
     count+=month.length;
     for(const g of month) if(g.white.result==='stalemate'||g.black.result==='stalemate') found.push(parse(g,me));
   }
-  return {found,count};
+  return {found,count,failed};
 }
 
 $('form').onsubmit=async e=>{
@@ -212,10 +219,10 @@ $('form').onsubmit=async e=>{
   if(!cc&&!li){$('status').textContent='Saisis au moins un pseudo.';return}
   $('go').disabled=true;
   try{
-    let found=[],count=0;
+    let found=[],count=0,failed=[];
     if(cc){
       const r=await chesscom(cc,(i,n,p)=>$('status').textContent='Chess.com : mois '+i+' sur '+n+', '+p+' pat(s)');
-      found=r.found;count=r.count;
+      found=r.found;count=r.count;failed=r.failed;
     }
     if(li){
       $('status').textContent='Lichess : connexion';
@@ -225,7 +232,7 @@ $('form').onsubmit=async e=>{
     user=cc||li;games=found;total=count;notes=load('notes:'+user)||{};
     save('pats:'+user,{games,total});
     save('last',cc);save('lastli',li);
-    $('status').textContent='Extraction terminée.';
+    $('status').textContent='Extraction terminée.'+(failed.length?' Mois non récupérés par chess.com : '+failed.join(', ')+'.':'');
     render();
   }catch(err){
     $('status').textContent=err instanceof TypeError?'Connexion au site d’échecs impossible. Vérifie ta connexion et ouvre ce fichier dans Chrome, Edge ou Firefox.':err.message;
