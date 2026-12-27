@@ -133,6 +133,9 @@ button.hbar{min-height:36px}
 .chart svg text{fill:var(--mute);font-size:10px}
 .chart svg line{stroke:var(--mute);stroke-opacity:.25}
 .chart svg polyline{fill:none;stroke-width:2.5;stroke-linejoin:round}
+#bilan{width:100%;max-width:420px;margin-bottom:8px;border:0}
+#bimg{flex:1 1 0;min-height:0;width:100%;object-fit:contain}
+#bdlg .row button{flex:1}
 @media(max-height:600px){#info{display:none}}
 </style>
 </head>
@@ -150,6 +153,7 @@ button.hbar{min-height:36px}
 </details>
 <div id="status" role="status"></div>
 <div id="stats"></div>
+<button id="bilan" class="cta" hidden>Mon bilan pat</button>
 <details id="viz" hidden><summary>Statistiques des pats</summary><div class="bar" id="vfilters">
   <select id="vmode" aria-label="Période de la courbe"><option value="year">Par année</option><option value="month">Par mois</option><option value="total">Cumulé</option></select>
   <select id="vsite" aria-label="Site"><option value="">Tous les sites</option><option value="chess.com">Chess.com</option><option value="lichess">Lichess</option></select>
@@ -184,6 +188,11 @@ button.hbar{min-height:36px}
   </div></details>
 </div>
 <div id="grid"></div>
+<dialog id="bdlg">
+  <img id="bimg" alt="Aperçu de ton bilan pat">
+  <div class="row"><button id="bclose">Fermer</button><button id="bshare" class="cta">Publier</button></div>
+  <div id="bmsg" role="status"></div>
+</dialog>
 <dialog id="dlg">
   <div class="row top"><button id="close" aria-label="Fermer">✕</button><b id="count"></b><button id="sharePat">Partager</button></div>
   <div id="view"></div>
@@ -566,7 +575,68 @@ function drawStats(){
     }));
 }
 
+// Image « Mon bilan pat », à publier sur une messagerie ou un réseau social
+const SITE='https://dadouman.github.io/museum_pat/';
+let bilanFile;
+function pieceImage(code){
+  const probe=el('span','pc '+code);document.body.append(probe);
+  const url=getComputedStyle(probe).backgroundImage.slice(5,-2);probe.remove();
+  return new Promise(res=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>res(null);i.src=url});
+}
+async function makeBilan(){
+  const c=el('canvas');c.width=1080;c.height=1350;
+  const x=c.getContext('2d');
+  const text=(t,px,py,size,color,align,weight)=>{x.font=(weight||600)+' '+size+'px system-ui,sans-serif';x.fillStyle=color||'#eef0e8';x.textAlign=align||'center';x.fillText(t,px,py,980)};
+  x.fillStyle='#14241e';x.fillRect(0,0,1080,1350);
+  text(shared?'Le bilan pat de '+user:'Mon bilan pat',540,100,68,'#d0ab5c');
+  if(!shared) text(user,540,150,32,'#a5b5ac','center',400);
+  const got=games.filter(g=>g.got).length;
+  [[games.length,'pats'],[got,'subis'],[games.length-got,'infligés']].forEach(([v,l],i)=>{text(v,220+i*320,260,84);text(l,220+i*320,305,30,'#a5b5ac')});
+  // Le pat le mieux noté, à défaut le plus récent
+  const best=[...games].sort((a,b)=>(notes[b.url]||0)-(notes[a.url]||0)||b.end-a.end)[0];
+  const squares=[];
+  for(const row of replay(best).slice(-1)[0].fen.split(' ')[0].split('/').slice(0,8))
+    for(const ch of row.replace(/[^pnbrqk1-8]/gi,'')){
+      if(ch>='1'&&ch<='8') for(let i=0;i<+ch;i++) squares.push('');
+      else squares.push((ch===ch.toLowerCase()?'b':'w')+ch.toLowerCase());
+    }
+  if(!best.white) squares.reverse();
+  const images={};
+  for(const code of new Set(squares.filter(Boolean))) images[code]=await pieceImage(code);
+  squares.forEach((code,i)=>{
+    const px=220+(i%8)*80,py=390+Math.floor(i/8)*80;
+    x.fillStyle=(Math.floor(i/8)+i)%2?'#739552':'#ebecd0';x.fillRect(px,py,80,80);
+    if(code&&images[code]) x.drawImage(images[code],px,py,80,80);
+  });
+  text((notes[best.url]?'Mon plus beau pat : '+notes[best.url]+'/10':'Mon dernier pat')+', contre '+best.opp,540,365,30);
+  const m=new Map();for(const g of games){const k=CATS[cat(g)];m.set(k,(m.get(k)||0)+1)}
+  [...m].sort((a,b)=>b[1]-a[1]).slice(0,4).forEach(([label,v],i)=>{
+    const py=1085+i*50;
+    text(label,80,py,28,'#eef0e8','left',400);
+    x.fillStyle='#d0ab5c';x.fillRect(540,py-20,400*v/games.length,20);
+    text(v,1000,py,28,'#eef0e8','right');
+  });
+  text('Crée le tien : '+SITE.slice(8),540,1315,28,'#a5b5ac','center',400);
+  return new Promise(res=>c.toBlob(res,'image/png'));
+}
+$('bilan').onclick=async()=>{
+  const blob=await makeBilan();
+  bilanFile=new File([blob],'mon_bilan_pat.png',{type:'image/png'});
+  $('bimg').src=URL.createObjectURL(blob);
+  $('bshare').textContent=navigator.canShare?.({files:[bilanFile]})?'Publier':'Télécharger l’image';
+  $('bmsg').textContent='';
+  $('bdlg').showModal();
+};
+$('bclose').onclick=()=>$('bdlg').close();
+$('bshare').onclick=async()=>{
+  try{
+    if(navigator.canShare?.({files:[bilanFile]})) await navigator.share({files:[bilanFile],text:'Mon bilan pat ♟️ '+SITE});
+    else{const a=el('a');a.href=$('bimg').src;a.download=bilanFile.name;a.click()}
+  }catch(e){if(e.name!=='AbortError') $('bmsg').textContent='Partage impossible : appuie longuement sur l’image pour l’enregistrer.'}
+};
+
 function render(){
+  $('bilan').hidden=!games.length||!!shared?.single;
   if(games.length&&!$('acc').dataset.done){$('acc').open=false;$('acc').dataset.done=1}
   $('acc').hidden=!!shared;$('more').hidden=!!shared;
   const got=games.filter(g=>g.got).length,done=games.filter(g=>notes[g.url]).length;
