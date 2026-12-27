@@ -77,18 +77,44 @@ dialog .bar{justify-content:center}
 .piece{width:100%}
 #intro{font-size:18px;max-width:60ch}
 .cta{display:inline-block;background:var(--gold);color:var(--wall);padding:10px 18px;border-radius:2px;text-decoration:none;font-weight:600}
+summary{cursor:pointer;padding:10px 0;color:var(--mute)}
+input,select,button{font-size:16px;min-height:44px}
+button,select,input{border-radius:8px}
+#more{flex-basis:100%}
+@media(pointer:coarse){#hint{display:none}}
+@media(max-width:600px){
+  body{padding:12px}
+  h1{font-size:30px;margin-bottom:6px}
+  #stats{font-size:17px;margin:10px 0}
+  #form input,#form button{width:100%}
+  #sort,#filter{flex:1;min-width:0}
+  #start{width:100%;background:var(--gold);color:var(--wall);font-weight:600}
+  #grid{grid-template-columns:1fr 1fr;gap:18px 10px;margin-top:12px}
+  .frame{border-width:3px}
+  #grid .plaque{max-width:100%;margin-top:6px;padding:4px;font-size:12px}
+  #grid .plaque small+small,#grid .sq i,#grid .sq em{display:none}
+  dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border:0;padding:8px}
+  dialog .bar{margin:8px 0;flex-wrap:nowrap}
+  dialog .bar>button,dialog select{flex:1;min-width:0;padding:6px}
+  #view{max-width:100%}
+  #notes{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+  #notes[hidden]{display:none}
+  #notes button{min-width:0}
+}
 </style>
 </head>
 <body>
 <h1>Le musée des pats</h1>
 <div class="bar" id="hero" hidden><a class="cta" href="https://dadouman.github.io/museum_pat/">Crée ton propre musée des pats</a><button id="link">Copier le lien du musée</button></div>
 <p id="intro" hidden></p>
+<details id="acc" open><summary>Pseudos et extraction</summary>
 <form class="bar" id="form">
   <input id="user" value="" placeholder="Ton pseudo chess.com" aria-label="Pseudo chess.com">
   <input id="li" placeholder="Ton pseudo Lichess" aria-label="Pseudo Lichess">
   <button id="go">Extraire mes parties</button>
-  <span id="status" role="status"></span>
 </form>
+</details>
+<div id="status" role="status"></div>
 <div id="stats"></div>
 <div class="bar" id="tools" hidden>
   <select id="sort" aria-label="Tri">
@@ -110,9 +136,11 @@ dialog .bar{justify-content:center}
     <option value="cat:autre">Autres</option>
   </select>
   <button id="start">Noter à la chaîne</button>
-  <button id="share">Créer ma page à partager</button>
   <button id="restore" hidden>Reprendre ces notes dans ce navigateur</button>
+  <details id="more"><summary>Partager, exporter</summary><div class="bar">
+  <button id="share">Créer ma page à partager</button>
   <button id="export">Télécharger le classement (CSV)</button>
+  </div></details>
 </div>
 <div id="grid"></div>
 <dialog id="dlg">
@@ -380,7 +408,19 @@ function sorted(){
   return l.sort((a,b)=>(s==='best'?n(b,0)-n(a,0):s==='worst'?n(a,11)-n(b,11):s==='save'?Math.abs(b.diff)-Math.abs(a.diff):s==='plus'?b.diff-a.diff:s==='minus'?a.diff-b.diff:0)||b.end-a.end);
 }
 
+// Glisser à gauche ou à droite change de pat
+let startX=null,startY=0;
+$('view').addEventListener('touchstart',e=>{startX=e.touches.length===1?e.touches[0].clientX:null;startY=e.touches[0].clientY},{passive:true});
+$('view').addEventListener('touchend',e=>{
+  if(startX===null) return;
+  const dx=e.changedTouches[0].clientX-startX,dy=e.changedTouches[0].clientY-startY;
+  startX=null;
+  if(Math.abs(dx)>60&&Math.abs(dx)>2*Math.abs(dy)) move(dx<0?1:-1);
+});
+
 function render(){
+  if(games.length&&!$('acc').dataset.done){$('acc').open=false;$('acc').dataset.done=1}
+  $('acc').hidden=!!shared;$('more').hidden=!!shared;
   const got=games.filter(g=>g.got).length,done=games.filter(g=>notes[g.url]).length;
   $('stats').textContent=games.length+' parties terminées par pat sur '+total+' ('+(total?(games.length/total*100).toFixed(2):0)+' %). Subis : '+got+'. Infligés : '+(games.length-got)+'. Notés : '+done+'.';
   $('tools').hidden=!games.length;
