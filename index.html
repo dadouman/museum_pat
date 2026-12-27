@@ -29,7 +29,6 @@ button.on{background:var(--gold);color:var(--wall);font-weight:600}
 .pc{position:absolute;inset:0;background-size:cover}
 .draw{position:absolute;top:2%;right:2%;width:42%;height:42%;border-radius:50%;background:#8b8987;color:#fff;display:flex;align-items:center;justify-content:center;font-size:3.2cqw;box-shadow:0 1px 3px #0006;z-index:1}
 .player{display:flex;justify-content:space-between;padding:8px 2px}
-#view{max-width:min(100%,58vh);margin:auto}
 /* Pièces « cburnett » de Colin M.L. Burnett, via le paquet libre chessground */
 /** Embedded SVGs for all chess pieces */
 .pc.wp {
@@ -70,10 +69,7 @@ button.on{background:var(--gold);color:var(--wall);font-weight:600}
 }
 .plaque{background:var(--card);margin:14px auto 0;padding:8px 10px;max-width:92%}
 .plaque small{display:block;color:var(--mute)}
-dialog{background:var(--wall);color:var(--ink);border:1px solid var(--gold);width:min(560px,96vw);padding:18px}
 dialog::backdrop{background:#000b}
-dialog .bar{justify-content:center}
-#notes button{min-width:42px;padding:8px}
 .piece{width:100%}
 #intro{font-size:18px;max-width:60ch}
 .cta{display:inline-block;background:var(--gold);color:var(--wall);padding:10px 18px;border-radius:2px;text-decoration:none;font-weight:600}
@@ -89,18 +85,36 @@ button,select,input{border-radius:8px}
   #form input,#form button{width:100%}
   #sort,#filter{flex:1;min-width:0}
   #start{width:100%;background:var(--gold);color:var(--wall);font-weight:600}
-  #grid{grid-template-columns:1fr 1fr;gap:18px 10px;margin-top:12px}
+  #grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);overflow-wrap:anywhere;gap:18px 10px;margin-top:12px}
   .frame{border-width:3px}
   #grid .plaque{max-width:100%;margin-top:6px;padding:4px;font-size:12px}
   #grid .plaque small+small,#grid .sq i,#grid .sq em{display:none}
-  dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border:0;padding:8px}
-  dialog .bar{margin:8px 0;flex-wrap:nowrap}
-  dialog .bar>button,dialog select{flex:1;min-width:0;padding:6px}
-  #view{max-width:100%}
-  #notes{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
-  #notes[hidden]{display:none}
-  #notes button{min-width:0}
+  #dlg{width:100vw;max-width:100vw;margin:0;border:0;padding:6px 8px}
+  #dlg[open]{height:100dvh}
+  .frame{border-width:3px}
 }
+dialog{background:var(--wall);color:var(--ink);border:1px solid var(--gold);width:min(480px,100vw);padding:14px;overflow-x:hidden}
+dialog[open]{display:flex;flex-direction:column;gap:6px}
+dialog>*{flex-shrink:0}
+/* L'échiquier prend la hauteur restante : jamais de défilement */
+dialog[open]{height:min(860px,calc(100dvh - 16px));max-height:none;overflow:hidden}
+#view{flex:1 1 0;min-height:0;container-type:size;display:flex;flex-direction:column;justify-content:center}
+#view>*{width:min(100cqw,100cqh - 58px);margin:0 auto;flex-shrink:0}
+#view .frame{border:0;box-shadow:none;border-radius:4px;overflow:hidden}
+#view .player{padding:4px 0;font-size:14px}
+.row{display:flex;gap:6px;align-items:center}
+.top{justify-content:space-between}
+.top button{min-width:88px;background:none;border-color:transparent}
+#close{text-align:left;font-size:20px}
+#info{text-align:center;font-size:13px;color:var(--mute);line-height:1.4}
+#info b{color:var(--ink)}#info a{color:inherit}
+.ctrl button{flex:1;font-size:20px}
+.ctrl #play{flex:1.6;font-size:15px}
+#notes{display:grid;grid-template-columns:repeat(10,1fr);gap:3px}
+#notes button{min-width:0;padding:0}
+.nav button{flex:none}
+.nav select{flex:1;min-width:0}
+@media(max-height:600px){#info{display:none}}
 </style>
 </head>
 <body>
@@ -144,12 +158,13 @@ button,select,input{border-radius:8px}
 </div>
 <div id="grid"></div>
 <dialog id="dlg">
-  <div class="bar"><button id="prevG">Pat précédent</button><button id="close">Fermer</button><button id="nextG">Pat suivant</button></div>
+  <div class="row top"><button id="close" aria-label="Fermer">✕</button><b id="count"></b><button id="sharePat">Partager</button></div>
   <div id="view"></div>
-  <div class="bar"><button id="back">◀ Coup</button><span id="ply"></span><button id="fwd">Coup ▶</button></div>
-  <div class="bar" id="notes"></div>
-  <div class="bar"><select id="cat" aria-label="Catégorie du pat"></select><button id="sharePat">Partager ce pat</button></div>
-  <div class="bar" id="hint"><small>Clavier : 1 à 9 et 0 (= 10) pour noter, ← → pour les coups. 1 = nul, 10 = chef-d’œuvre.</small></div>
+  <div id="info"></div>
+  <div class="row ctrl"><button id="first" aria-label="Première position">⏮</button><button id="back" aria-label="Coup précédent">‹</button><button id="fwd" aria-label="Coup suivant">›</button><button id="play">↻ Revoir</button></div>
+  <div id="notes" aria-label="Ta note sur 10"></div>
+  <div class="row nav"><button id="prevG">‹ Pat</button><select id="cat" aria-label="Catégorie du pat"></select><button id="nextG">Pat ›</button></div>
+  <div id="hint"><small>Clavier : 1 à 9 et 0 (= 10) pour noter, ← → pour les coups.</small></div>
 </dialog>
 <script>
 const $=id=>document.getElementById(id);
@@ -313,9 +328,11 @@ function board(pos,g,final){
 
 const date=g=>new Date(g.end*1000).toLocaleDateString('fr-FR');
 const diffTxt=g=>g.diff===0?'matériel égal':(g.diff>0?'+':'')+g.diff+' de matériel';
+function kind(g){
+  return g.got?(g.diff<0?'Sauvetage par le pat':shared?'Mis pat':'Tu as été mis pat'):(g.diff>0?'Victoire envolée':shared?'A mis pat':'Tu as mis pat');
+}
 function plaque(g){
-  const kind=g.got?(g.diff<0?'Sauvetage par le pat':shared?'Mis pat':'Tu as été mis pat'):(g.diff>0?'Victoire envolée':shared?'A mis pat':'Tu as mis pat');
-  return '<div class="plaque"><b>'+kind+'</b> · '+CATS[cat(g)]+' · '+(notes[g.url]?notes[g.url]+'/10':shared?'non noté':'à noter')+'<small>contre '+g.opp+' ('+g.elo+'), '+date(g)+'</small><small>'+g.time+', '+diffTxt(g)+'</small></div>';
+  return '<div class="plaque"><b>'+kind(g)+'</b> · '+CATS[cat(g)]+' · '+(notes[g.url]?notes[g.url]+'/10':shared?'non noté':'à noter')+'<small>contre '+g.opp+' ('+g.elo+'), '+date(g)+'</small><small>'+g.time+', '+diffTxt(g)+'</small></div>';
 }
 
 const CATS={t2:'Théorique en 2',t3:'Théorique en 3',t4:'Théorique en 4',t5:'Théorique en 5',marlou:'Sauvetage marlou',inatt:'Sauvetage d’inattention',autre:'Autre'};
@@ -436,6 +453,7 @@ function render(){
 }
 
 function open(l,i){
+  clearInterval(timer);
   list=l;cur=i;
   const g=list[cur];
   fens=replay(g);
@@ -448,17 +466,27 @@ function draw(){
   const g=list[cur];
   const end=ply===fens.length-1;
   const player=(name,elo,adv)=>'<div class="player"><b>'+name+(elo?' ('+elo+')':'')+'</b><span>'+(adv>0?'+'+adv:'')+'</span></div>';
-  $('view').innerHTML=player(g.opp,g.elo,end?-g.diff:0)+board(fens[ply],g,end)+player(g.me||user,g.myElo,end?g.diff:0)+plaque(g)+'<div class="bar"><a style="color:inherit" target="_blank" rel="noopener" href="'+g.url+'">Voir la partie sur '+(g.url.includes('lichess.org')?'Lichess':'chess.com')+'</a></div>';
+  $('view').innerHTML=player(g.opp,g.elo,end?-g.diff:0)+board(fens[ply],g,end)+player(g.me||user,g.myElo,end?g.diff:0);
+  $('info').innerHTML='<b>'+kind(g)+'</b>'+($('cat').hidden?' · '+CATS[cat(g)]:'')+'<br>'+date(g)+' · '+g.time+' · <a target="_blank" rel="noopener" href="'+g.url+'">voir sur '+(g.url.includes('lichess.org')?'Lichess':'chess.com')+'</a>';
+  $('count').textContent='Pat '+(cur+1)+' sur '+list.length;
   $('cat').value=tags[g.url]||'';
   $('cat').options[0].textContent='Auto : '+CATS[sf[g.url]||auto(g)];
-  $('sharePat').textContent='Partager ce pat';
-  $('ply').textContent=fens.length>1?ply+' / '+(fens.length-1):'position finale seule';
+  $('sharePat').textContent='Partager';
+  $('first').disabled=ply===0;$('play').disabled=fens.length<2;
   $('back').disabled=ply===0;$('fwd').disabled=ply===fens.length-1;
   $('prevG').disabled=cur===0;$('nextG').disabled=cur===list.length-1;
   [...$('notes').children].forEach((b,i)=>b.classList.toggle('on',notes[g.url]===i+1));
 }
 
-const step=d=>{ply=Math.max(0,Math.min(fens.length-1,ply+d));draw()};
+let timer;
+const stop=()=>clearInterval(timer);
+// Rejoue les six derniers demi-coups
+$('play').onclick=()=>{
+  stop();ply=Math.max(0,fens.length-7);draw();
+  timer=setInterval(()=>{if(ply>=fens.length-1) return stop();ply++;draw()},800);
+};
+$('first').onclick=()=>{stop();ply=0;draw()};
+const step=d=>{stop();ply=Math.max(0,Math.min(fens.length-1,ply+d));draw()};
 const move=d=>{if(list[cur+d]) open(list,cur+d)};
 function rate(n){
   if(shared) return;
@@ -478,7 +506,7 @@ $('sharePat').onclick=sharePat;
 $('back').onclick=()=>step(-1);$('fwd').onclick=()=>step(1);
 $('prevG').onclick=()=>move(-1);$('nextG').onclick=()=>move(1);
 $('close').onclick=()=>$('dlg').close();
-$('dlg').onclose=render;
+$('dlg').onclose=()=>{stop();render()};
 $('sort').onchange=$('filter').onchange=render;
 $('start').onclick=()=>{const l=sorted();if(l.length) open(l,Math.max(0,l.findIndex(g=>!notes[g.url])))};
 document.addEventListener('keydown',e=>{
