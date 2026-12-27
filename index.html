@@ -126,6 +126,13 @@ button.hbar{min-height:36px}
 .donut span{width:76px;height:76px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-weight:600}
 .chart p{font-size:13px;text-align:center;margin:8px 0 0}
 #q{flex:1 1 100%}
+#vfilters{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#vfilters select{min-width:0;width:100%}
+.wide{grid-column:1/-1}
+.chart svg{width:100%;max-height:320px;display:block}
+.chart svg text{fill:var(--mute);font-size:10px}
+.chart svg line{stroke:var(--mute);stroke-opacity:.25}
+.chart svg polyline{fill:none;stroke-width:2.5;stroke-linejoin:round}
 @media(max-height:600px){#info{display:none}}
 </style>
 </head>
@@ -138,11 +145,17 @@ button.hbar{min-height:36px}
   <input id="user" value="" placeholder="Ton pseudo chess.com" aria-label="Pseudo chess.com">
   <input id="li" placeholder="Ton pseudo Lichess" aria-label="Pseudo Lichess">
   <button id="go">Extraire mes parties</button>
+  <button type="button" id="login" hidden>Accélérer Lichess (connexion)</button>
 </form>
 </details>
 <div id="status" role="status"></div>
 <div id="stats"></div>
-<details id="viz" hidden><summary>Statistiques des pats</summary><div id="charts"></div></details>
+<details id="viz" hidden><summary>Statistiques des pats</summary><div class="bar" id="vfilters">
+  <select id="vmode" aria-label="Période de la courbe"><option value="year">Par année</option><option value="month">Par mois</option><option value="total">Cumulé</option></select>
+  <select id="vsite" aria-label="Site"><option value="">Tous les sites</option><option value="chess.com">Chess.com</option><option value="lichess">Lichess</option></select>
+  <select id="vside" aria-label="Sens"><option value="">Subis et infligés</option><option value="got">Subis</option><option value="gave">Infligés</option></select>
+  <select id="vtime" aria-label="Cadence"><option value="">Toutes les cadences</option></select>
+</div><div id="charts"></div></details>
 <div class="bar" id="tools" hidden>
   <input id="q" type="search" placeholder="Chercher un adversaire" aria-label="Chercher un adversaire" autocomplete="off">
   <select id="sort" aria-label="Tri">
@@ -235,32 +248,43 @@ function parseLi(g,me){
 
 // Lichess envoie une partie par ligne, en flux continu
 async function lichess(me,progress){
-  const r=await fetch('https://lichess.org/api/games/user/'+encodeURIComponent(me)+'?pgnInJson=true&lastFen=true&clocks=false&evals=false',{headers:{Accept:'application/x-ndjson'}});
+  const key='lisync:'+me,prev=load(key)||{since:0,count:0,found:[]};
+  const headers={Accept:'application/x-ndjson'},token=sessionStorage.getItem('li-token');
+  if(token) headers.Authorization='Bearer '+token;
+  const r=await fetch('https://lichess.org/api/games/user/'+encodeURIComponent(me)+'?sort=dateAsc&pgnInJson=true&lastFen=true&clocks=false&evals=false'+(prev.since?'&since='+(prev.since+1):''),{headers});
+  if(r.status===401){sessionStorage.removeItem('li-token');throw new Error('Connexion Lichess expirée. Reconnecte-toi.')}
   if(r.status===404) throw new Error('Pseudo introuvable sur Lichess.');
   if(r.status===429) throw new Error('Lichess limite les requêtes. Réessaie dans quelques minutes.');
   if(!r.ok) throw new Error('Lichess a répondu '+r.status+'. Réessaie.');
   const reader=r.body.getReader(),dec=new TextDecoder(),found=[];
-  let rest='',count=0;
+  let rest='',count=0,newest=prev.since;
   for(;;){
     const {value,done}=await reader.read();
     const lines=(rest+(done?dec.decode()+'\n':dec.decode(value,{stream:true}))).split('\n');
     rest=lines.pop();
     for(const line of lines){
       if(!line.trim()) continue;
-      const g=JSON.parse(line);count++;
+      const g=JSON.parse(line);count++;newest=Math.max(newest,g.createdAt);
       if(g.status==='stalemate'&&g.lastFen) found.push(parseLi(g,me));
     }
+    save(key,{since:newest,count:prev.count+count,found:prev.found.concat(found)});
     progress(count,found.length);
-    if(done) return {found,count};
+    if(done){
+      const all=found.concat(prev.found),sum=count+prev.count;
+      return {found:all,count:sum};
+    }
   }
 }
 
 async function chesscom(me,progress){
   const {archives}=await api('https://api.chess.com/pub/player/'+encodeURIComponent(me)+'/games/archives');
-  const found=[],failed=[];
+  let found=[];
+  const failed=[],key='ccm:'+me,cache=load(key)||{};
   let count=0;
   for(let i=0;i<archives.length;i++){
     progress(i+1,archives.length,found.length);
+    const done=cache[archives[i]];
+    if(done){found=found.concat(done.found);count+=done.count;continue}
     // Un mois indisponible ne doit pas faire échouer toute l'extraction
     let month;
     try{month=(await api(archives[i])).games}
@@ -269,17 +293,29 @@ async function chesscom(me,progress){
       try{month=(await api(archives[i])).games}
       catch(e2){failed.push(archives[i].split('/').slice(-2).reverse().join('/'));continue}
     }
-    count+=month.length;
-    for(const g of month) if(g.white.result==='stalemate'||g.black.result==='stalemate') found.push(parse(g,me));
+    const pats=month.filter(g=>g.white.result==='stalemate'||g.black.result==='stalemate').map(g=>parse(g,me));
+    count+=month.length;found=found.concat(pats);
+    // Le dernier mois peut encore recevoir des parties : il est toujours relu
+    if(i<archives.length-1){cache[archives[i]]={found:pats,count:month.length};save(key,cache)}
   }
   return {found,count,failed};
 }
+
+let running=false,interrupted=false,pending=false,lock;
+const keepAwake=async()=>{try{lock=await navigator.wakeLock?.request('screen')}catch(e){}};
+const resume=()=>{pending=false;$('form').requestSubmit()};
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){if(running) interrupted=true}
+  else if(pending) resume();
+  else if(running) keepAwake();
+});
 
 $('form').onsubmit=async e=>{
   e.preventDefault();
   const cc=$('user').value.trim().toLowerCase(),li=$('li').value.trim().toLowerCase();
   if(!cc&&!li){$('status').textContent='Saisis au moins un pseudo.';return}
   $('go').disabled=true;
+  running=true;interrupted=false;pending=false;keepAwake();
   try{
     let found=[],count=0,failed=[];
     if(cc){
@@ -288,7 +324,7 @@ $('form').onsubmit=async e=>{
     }
     if(li){
       $('status').textContent='Lichess : connexion';
-      const r=await lichess(li,(n,p)=>$('status').textContent='Lichess : '+n+' parties lues, '+p+' pat(s)');
+      const r=await lichess(li,(n,p)=>$('status').textContent='Lichess : '+n+' nouvelles parties lues, '+p+' pat(s)');
       found=found.concat(r.found);count+=r.count;
     }
     user=cc||li;games=found;total=count;notes=load('notes:'+user)||{};tags=load('tags:'+user)||{};sf=load('sf:'+user)||{};
@@ -298,9 +334,13 @@ $('form').onsubmit=async e=>{
     render();
     classify();
   }catch(err){
-    $('status').textContent=err instanceof TypeError?'Connexion au site d’échecs impossible. Vérifie ta connexion et ouvre ce fichier dans Chrome, Edge ou Firefox.':err.message;
+    pending=interrupted&&err instanceof TypeError;
+    $('status').textContent=pending?'Extraction interrompue, reprise au retour sur la page.':err instanceof TypeError?'Connexion au site d’échecs impossible. Vérifie ta connexion et ouvre ce fichier dans Chrome, Edge ou Firefox.':err.message;
   }
   $('go').disabled=false;
+  running=false;lock?.release().catch(()=>{});
+  // Coupure due à la mise en veille : on reprend au retour sur la page
+  if(pending&&!document.hidden) setTimeout(resume,1000);
 };
 
 const cache=new Map();
@@ -452,8 +492,39 @@ $('view').addEventListener('touchend',e=>{
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls) e.className=cls;if(text!==undefined) e.textContent=text;return e};
 function count(key){
   const m=new Map();
-  for(const g of games){const k=key(g);m.set(k,(m.get(k)||0)+1)}
+  for(const g of data){const k=key(g);m.set(k,(m.get(k)||0)+1)}
   return [...m];
+}
+let data=[];
+// Courbe des pats dans le temps : or pour les subis, vert pour les infligés
+function curve(){
+  const mode=$('vmode').value,side=$('vside').value;
+  const idx=g=>{const d=new Date(g.end*1000);return mode==='year'?d.getFullYear():d.getFullYear()*12+d.getMonth()};
+  const all=data.map(idx),first=Math.min(...all),n=Math.max(...all)-first+1;
+  const series=[[true,'var(--gold)','got'],[false,'var(--d)','gave']].filter(s=>!side||side===s[2]).map(([got,color])=>{
+    const v=new Array(n).fill(0);
+    for(const g of data) if(g.got===got) v[idx(g)-first]++;
+    if(mode==='total') for(let i=1;i<n;i++) v[i]+=v[i-1];
+    return {v,color};
+  });
+  const max=Math.max(1,...series.flatMap(s=>s.v));
+  const x=i=>n===1?170:28+i*284/(n-1),y=v=>140-v*120/max;
+  const label=i=>{const k=first+i;return mode==='year'?k:(k%12+1)+'/'+String(Math.floor(k/12)).slice(2)};
+  const txt=(tx,ty,t,anchor)=>'<text x="'+tx+'" y="'+ty+'" text-anchor="'+(anchor||'middle')+'">'+t+'</text>';
+  let s='';
+  for(const v of [0,Math.ceil(max/2),max]) s+='<line x1="28" x2="312" y1="'+y(v)+'" y2="'+y(v)+'"/>'+txt(22,y(v)+4,v,'end');
+  const step=Math.max(1,Math.ceil(n/6));
+  for(let i=0;i<n;i+=step) s+=txt(x(i),158,label(i));
+  for(const {v,color} of series){
+    s+='<polyline style="stroke:'+color+'" points="'+v.map((q,i)=>x(i)+','+y(q)).join(' ')+'"/>';
+    if(n<=24) s+=v.map((q,i)=>'<circle cx="'+x(i)+'" cy="'+y(q)+'" r="3.5" style="fill:'+color+'"/>').join('');
+    if(n<=8) s+=v.map((q,i)=>q?txt(x(i),y(q)-7,q):'').join('');
+  }
+  const box=el('section','chart wide');
+  box.append(el('h2','','Évolution des pats'));
+  box.insertAdjacentHTML('beforeend','<svg viewBox="0 0 328 165" role="img" aria-label="Évolution des pats">'+s+'</svg>');
+  box.append(el('p','','Or : subis. Vert : infligés.'));
+  return box;
 }
 function chart(title,rows,onPick){
   const box=el('section','chart'),max=Math.max(1,...rows.map(r=>r[1]));
@@ -470,17 +541,24 @@ function chart(title,rows,onPick){
 function drawStats(){
   $('viz').hidden=!games.length||!!shared?.single;
   if($('viz').hidden) return;
-  const got=games.filter(g=>g.got).length,pct=got/games.length*100;
+  // La liste des cadences suit les parties extraites
+  const chosen=$('vtime').value;
+  $('vtime').replaceChildren(new Option('Toutes les cadences',''),...[...new Set(games.map(g=>g.time))].sort().map(t=>new Option(t,t)));
+  $('vtime').value=chosen;
+  if($('vtime').selectedIndex<0) $('vtime').value='';
+  const site=$('vsite').value,side=$('vside').value,time=$('vtime').value;
+  data=games.filter(g=>(!site||g.url.includes(site==='lichess'?'lichess.org':'chess.com'))&&(!side||g.got===(side==='got'))&&(!time||g.time===time));
+  if(!data.length){$('charts').replaceChildren(el('p','','Aucun pat avec ces filtres.'));return}
+  const got=data.filter(g=>g.got).length,pct=got/data.length*100;
   const donut=el('section','chart'),ring=el('div','donut');
   ring.style.background='conic-gradient(var(--gold) 0 '+pct+'%,var(--d) 0)';
   ring.append(el('span','',Math.round(pct)+' %'));
-  donut.append(el('h2','','Subis ou infligés'),ring,el('p','','Or : subis ('+got+'). Vert : infligés ('+(games.length-got)+').'));
+  donut.append(el('h2','','Subis ou infligés'),ring,el('p','','Or : subis ('+got+'). Vert : infligés ('+(data.length-got)+').'));
   const byCount=(a,b)=>b[1]-a[1];
   const material=g=>g.diff<=-5?'Retard de 5 ou plus':g.diff<0?'Retard de 1 à 4':g.diff===0?'Égalité':g.diff<5?'Avance de 1 à 4':'Avance de 5 ou plus';
   const order=['Retard de 5 ou plus','Retard de 1 à 4','Égalité','Avance de 1 à 4','Avance de 5 ou plus'];
-  $('charts').replaceChildren(donut,
+  $('charts').replaceChildren(curve(),donut,
     chart('Par catégorie',count(g=>CATS[cat(g)]).sort(byCount)),
-    chart('Par année',count(g=>String(new Date(g.end*1000).getFullYear())).sort()),
     chart('Par cadence',count(g=>g.time).sort(byCount)),
     chart('Écart matériel au moment du pat',count(material).sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0]))),
     chart('Adversaires les plus fréquents',count(g=>g.opp).sort(byCount).slice(0,5),name=>{
@@ -563,6 +641,7 @@ $('prevG').onclick=()=>move(-1);$('nextG').onclick=()=>move(1);
 $('close').onclick=()=>$('dlg').close();
 $('dlg').onclose=()=>{stop();render()};
 $('sort').onchange=$('filter').onchange=$('q').oninput=render;
+$('vmode').onchange=$('vsite').onchange=$('vside').onchange=$('vtime').onchange=drawStats;
 $('start').onclick=()=>{const l=sorted();if(l.length) open(l,Math.max(0,l.findIndex(g=>!notes[g.url])))};
 document.addEventListener('keydown',e=>{
   if(!$('dlg').open||e.target.tagName==='SELECT'||e.ctrlKey||e.metaKey||e.altKey) return;
@@ -593,6 +672,33 @@ $('restore').onclick=()=>{
   if(!load('pats:'+user)) save('pats:'+user,{games,total});
   $('restore').textContent='Notes reprises';
 };
+
+// Connexion Lichess facultative (OAuth PKCE, sans aucune permission) : téléchargement plus rapide
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
+const CLIENT='musee-des-pats',REDIRECT=location.origin+location.pathname;
+$('login').onclick=async()=>{
+  const verifier=b64(crypto.getRandomValues(new Uint8Array(32))),state=b64(crypto.getRandomValues(new Uint8Array(12)));
+  sessionStorage.setItem('li-verifier',verifier);sessionStorage.setItem('li-state',state);
+  save('last',$('user').value);save('lastli',$('li').value);
+  const challenge=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier)));
+  location.href='https://lichess.org/oauth?'+new URLSearchParams({response_type:'code',client_id:CLIENT,redirect_uri:REDIRECT,code_challenge_method:'S256',code_challenge:challenge,state});
+};
+(async function(){
+  if(shared||!location.protocol.startsWith('http')) return;
+  const connected=()=>{$('login').textContent='Lichess connecté';$('login').disabled=true};
+  $('login').hidden=false;
+  if(sessionStorage.getItem('li-token')) connected();
+  const q=new URLSearchParams(location.search),code=q.get('code');
+  if(!code||q.get('state')!==sessionStorage.getItem('li-state')) return;
+  history.replaceState(null,'',REDIRECT);
+  try{
+    const r=await fetch('https://lichess.org/api/token',{method:'POST',body:new URLSearchParams({grant_type:'authorization_code',code,code_verifier:sessionStorage.getItem('li-verifier'),redirect_uri:REDIRECT,client_id:CLIENT})});
+    if(!r.ok) throw new Error();
+    sessionStorage.setItem('li-token',(await r.json()).access_token);
+    connected();$('acc').open=true;
+    $('status').textContent='Lichess connecté. Clique sur « Extraire mes parties ».';
+  }catch(e){$('status').textContent='La connexion à Lichess a échoué.'}
+})();
 
 // Recharge la dernière extraction sans rappeler chess.com
 (function(){
