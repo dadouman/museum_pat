@@ -153,7 +153,7 @@ button.hbar{min-height:36px}
 </details>
 <div id="status" role="status"></div>
 <div id="stats"></div>
-<button id="bilan" class="cta" hidden>Mon bilan pat</button>
+<button id="bilan" class="cta" hidden>Ma carte pat</button>
 <details id="viz" hidden><summary>Statistiques des pats</summary><div class="bar" id="vfilters">
   <select id="vmode" aria-label="Période de la courbe"><option value="year">Par année</option><option value="month">Par mois</option><option value="total">Cumulé</option></select>
   <select id="vsite" aria-label="Site"><option value="">Tous les sites</option><option value="chess.com">Chess.com</option><option value="lichess">Lichess</option></select>
@@ -189,7 +189,7 @@ button.hbar{min-height:36px}
 </div>
 <div id="grid"></div>
 <dialog id="bdlg">
-  <img id="bimg" alt="Aperçu de ton bilan pat">
+  <img id="bimg" alt="Aperçu de ta carte pat">
   <div class="row"><button id="bclose">Fermer</button><button id="bshare" class="cta">Publier</button></div>
   <div id="bmsg" role="status"></div>
 </dialog>
@@ -584,15 +584,25 @@ function pieceImage(code){
   return new Promise(res=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>res(null);i.src=url});
 }
 async function makeBilan(){
-  const c=el('canvas');c.width=1080;c.height=1350;
+  const c=el('canvas');c.width=1080;c.height=1512;
   const x=c.getContext('2d');
-  const text=(t,px,py,size,color,align,weight)=>{x.font=(weight||600)+' '+size+'px system-ui,sans-serif';x.fillStyle=color||'#eef0e8';x.textAlign=align||'center';x.fillText(t,px,py,980)};
-  x.fillStyle='#14241e';x.fillRect(0,0,1080,1350);
-  text(shared?'Le bilan pat de '+user:'Mon bilan pat',540,100,68,'#d0ab5c');
-  if(!shared) text(user,540,150,32,'#a5b5ac','center',400);
-  const got=games.filter(g=>g.got).length;
-  [[games.length,'pats'],[got,'subis'],[games.length-got,'infligés']].forEach(([v,l],i)=>{text(v,220+i*320,260,84);text(l,220+i*320,305,30,'#a5b5ac')});
-  // Le pat le mieux noté, à défaut le plus récent
+  const text=(t,px,py,size,color,align,weight,max)=>{x.font=(weight||800)+' '+size+'px system-ui,sans-serif';x.fillStyle=color||'#fff';x.textAlign=align||'center';x.fillText(t,px,py,max||900)};
+  const box=(px,py,w,ht,r,fill)=>{x.beginPath();x.moveTo(px+r,py);x.arcTo(px+w,py,px+w,py+ht,r);x.arcTo(px+w,py+ht,px,py+ht,r);x.arcTo(px,py+ht,px,py,r);x.arcTo(px,py,px+w,py,r);x.closePath();x.fillStyle=fill;x.fill()};
+  const holo=x.createLinearGradient(0,0,1080,1512);
+  ['#ff5fa2','#ffd45c','#5cf2c2','#6aa8ff','#c76bff','#ff5fa2'].forEach((col,i)=>holo.addColorStop(i/5,col));
+
+  const n=games.length,got=games.filter(g=>g.got).length,gave=n-got;
+  const [rarity,stars,rcolor]=n>=75?['LÉGENDAIRE','★★★★','#ffd45c']:n>=30?['ÉPIQUE','★★★','#d79bff']:n>=10?['RARE','★★','#7fbcff']:['COMMUNE','★','#c9c4dd'];
+  const title=got/n>=0.6?'Houdini du pat':gave/n>=0.6?'Gaffeur royal':'Équilibriste du pat';
+
+  x.fillStyle='#0b0720';x.fillRect(0,0,1080,1512);
+  box(24,24,1032,1464,60,holo);
+  box(50,50,980,1412,40,'#1d1240');
+  text(user,90,145,64,'#fff','left',800,620);
+  text(n+(n>1?' PATS':' PAT'),990,145,52,'#ffd45c','right');
+  text(title,90,205,36,rcolor,'left');
+
+  // Illustration : le pat le mieux noté, à défaut le plus récent
   const best=[...games].sort((a,b)=>(notes[b.url]||0)-(notes[a.url]||0)||b.end-a.end)[0];
   const squares=[];
   for(const row of replay(best).slice(-1)[0].fen.split(' ')[0].split('/').slice(0,8))
@@ -603,25 +613,37 @@ async function makeBilan(){
   if(!best.white) squares.reverse();
   const images={};
   for(const code of new Set(squares.filter(Boolean))) images[code]=await pieceImage(code);
+  box(176,236,728,728,20,holo);
   squares.forEach((code,i)=>{
-    const px=220+(i%8)*80,py=390+Math.floor(i/8)*80;
-    x.fillStyle=(Math.floor(i/8)+i)%2?'#739552':'#ebecd0';x.fillRect(px,py,80,80);
-    if(code&&images[code]) x.drawImage(images[code],px,py,80,80);
+    const px=188+(i%8)*88,py=248+Math.floor(i/8)*88;
+    x.fillStyle=(Math.floor(i/8)+i)%2?'#739552':'#ebecd0';x.fillRect(px,py,88,88);
+    if(code&&images[code]) x.drawImage(images[code],px,py,88,88);
   });
-  text((notes[best.url]?'Mon plus beau pat : '+notes[best.url]+'/10':'Mon dernier pat')+', contre '+best.opp,540,365,30);
+  // Reflet brillant
+  const shine=x.createLinearGradient(188,248,892,952);
+  [[0,0],[.42,0],[.5,.28],[.58,0],[1,0]].forEach(([s,o])=>shine.addColorStop(s,'rgba(255,255,255,'+o+')'));
+  x.fillStyle=shine;x.fillRect(188,248,704,704);
+  text((notes[best.url]?'Plus beau pat':'Dernier pat')+' · contre '+best.opp,540,1012,30,'#c9c4dd','center',600);
+
+  [['ATTAQUE',gave,'#ff5fa2'],['FUITE',got,'#5cf2c2'],['CHEF-D’ŒUVRE',notes[best.url]?notes[best.url]+'/10':'?','#ffd45c']].forEach(([label,v,col],i)=>{
+    const px=90+i*307;
+    box(px,1045,286,150,24,'#2d1f5e');
+    text(v,px+143,1125,72,col);
+    text(label,px+143,1173,26,'#c9c4dd','center',700,260);
+  });
   const m=new Map();for(const g of games){const k=CATS[cat(g)];m.set(k,(m.get(k)||0)+1)}
-  [...m].sort((a,b)=>b[1]-a[1]).slice(0,4).forEach(([label,v],i)=>{
-    const py=1085+i*50;
-    text(label,80,py,28,'#eef0e8','left',400);
-    x.fillStyle='#d0ab5c';x.fillRect(540,py-20,400*v/games.length,20);
-    text(v,1000,py,28,'#eef0e8','right');
+  [...m].sort((a,b)=>b[1]-a[1]).slice(0,3).forEach(([label,v],i)=>{
+    const py=1252+i*52;
+    text(label,100,py,32,'#fff','left',600);
+    text('× '+v,980,py,32,rcolor,'right');
   });
-  text('Crée le tien : '+SITE.slice(8),540,1315,28,'#a5b5ac','center',400);
+  text(stars+' '+rarity+' '+stars,540,1405,34,rcolor);
+  text('Crée ta carte : '+SITE.slice(8),540,1446,26,'#c9c4dd','center',500);
   return new Promise(res=>c.toBlob(res,'image/png'));
 }
 $('bilan').onclick=async()=>{
   const blob=await makeBilan();
-  bilanFile=new File([blob],'mon_bilan_pat.png',{type:'image/png'});
+  bilanFile=new File([blob],'ma_carte_pat.png',{type:'image/png'});
   $('bimg').src=URL.createObjectURL(blob);
   $('bshare').textContent=navigator.canShare?.({files:[bilanFile]})?'Publier':'Télécharger l’image';
   $('bmsg').textContent='';
@@ -630,7 +652,7 @@ $('bilan').onclick=async()=>{
 $('bclose').onclick=()=>$('bdlg').close();
 $('bshare').onclick=async()=>{
   try{
-    if(navigator.canShare?.({files:[bilanFile]})) await navigator.share({files:[bilanFile],text:'Mon bilan pat ♟️ '+SITE});
+    if(navigator.canShare?.({files:[bilanFile]})) await navigator.share({files:[bilanFile],text:'Ma carte pat ♟️ '+SITE});
     else{const a=el('a');a.href=$('bimg').src;a.download=bilanFile.name;a.click()}
   }catch(e){if(e.name!=='AbortError') $('bmsg').textContent='Partage impossible : appuie longuement sur l’image pour l’enregistrer.'}
 };
