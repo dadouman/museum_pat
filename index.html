@@ -70,7 +70,7 @@ button.on{background:var(--gold);color:var(--wall);font-weight:600}
 .plaque{background:var(--card);margin:14px auto 0;padding:8px 10px;max-width:92%}
 .plaque small{display:block;color:var(--mute)}
 dialog::backdrop{background:#000b}
-.piece{width:100%}
+.piece{width:100%;align-self:start}
 #intro{font-size:18px;max-width:60ch}
 .cta{display:inline-block;background:var(--gold);color:var(--wall);padding:10px 18px;border-radius:2px;text-decoration:none;font-weight:600}
 summary{cursor:pointer;padding:10px 0;color:var(--mute)}
@@ -83,7 +83,7 @@ button,select,input{border-radius:8px}
   h1{font-size:30px;margin-bottom:6px}
   #stats{font-size:17px;margin:10px 0}
   #form input,#form button{width:100%}
-  #sort,#filter{flex:1;min-width:0}
+  #sort,#filter,#ftime,#felo{flex:1 1 45%;min-width:0;width:45%}
   #start{width:100%;background:var(--gold);color:var(--wall);font-weight:600}
   #grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);overflow-wrap:anywhere;gap:18px 10px;margin-top:12px}
   .frame{border-width:3px}
@@ -104,7 +104,7 @@ dialog[open]{height:min(860px,calc(100dvh - 16px));max-height:none;overflow:hidd
 #view .player{padding:4px 0;font-size:14px}
 .row{display:flex;gap:6px;align-items:center}
 .top{justify-content:space-between}
-.top button{min-width:88px;background:none;border-color:transparent}
+.top button{min-width:64px;background:none;border-color:transparent}
 #close{text-align:left;font-size:20px}
 #info{text-align:center;font-size:13px;color:var(--mute);line-height:1.4}
 #info b{color:var(--ink)}#info a{color:inherit}
@@ -126,6 +126,10 @@ button.hbar{min-height:36px}
 .donut span{width:76px;height:76px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-weight:600}
 .chart p{font-size:13px;text-align:center;margin:8px 0 0}
 #q{flex:1 1 100%}
+.elo{font-style:normal;font-weight:600;white-space:nowrap}
+.elo.hi{color:#c2410c}.elo.lo{color:#15803d}
+@media(prefers-color-scheme:dark){.elo.hi{color:#fdba74}.elo.lo{color:#86efac}}
+#found{font-size:13px;color:var(--mute)}
 #vfilters{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 #vfilters select{min-width:0;width:100%}
 .wide{grid-column:1/-1}
@@ -169,6 +173,8 @@ button.hbar{min-height:36px}
     <option value="save">Les plus gros écarts matériels</option>
     <option value="plus">Matériel : du plus positif au plus négatif</option>
     <option value="minus">Matériel : du plus négatif au plus positif</option>
+    <option value="strong">Adversaires les plus forts (Elo)</option>
+    <option value="weak">Adversaires les plus faibles (Elo)</option>
   </select>
   <select id="filter" aria-label="Filtre">
     <option value="all">Tous les pats</option>
@@ -180,6 +186,8 @@ button.hbar{min-height:36px}
     <option value="cat:inatt">Sauvetages d’inattention</option>
     <option value="cat:autre">Autres</option>
   </select>
+  <select id="ftime" aria-label="Filtrer par cadence"><option value="">Toutes les cadences</option></select>
+  <select id="felo" aria-label="Filtrer par écart Elo"><option value="">Tous les écarts Elo</option><option value="up200">Adversaire bien plus fort (200 et +)</option><option value="up">Adversaire plus fort (50 et +)</option><option value="even">Elo proche (moins de 50)</option><option value="down">Adversaire plus faible (50 et +)</option><option value="down200">Adversaire bien plus faible (200 et +)</option></select>
   <button id="start">Noter à la chaîne</button>
   <button id="restore" hidden>Reprendre ces notes dans ce navigateur</button>
   <details id="more"><summary>Partager, exporter</summary><div class="bar">
@@ -187,6 +195,7 @@ button.hbar{min-height:36px}
   <button id="export">Télécharger le classement (CSV)</button>
   </div></details>
 </div>
+<div id="found" role="status"></div>
 <div id="grid"></div>
 <dialog id="bdlg">
   <img id="bimg" alt="Aperçu de ta carte pat">
@@ -194,7 +203,7 @@ button.hbar{min-height:36px}
   <div id="bmsg" role="status"></div>
 </dialog>
 <dialog id="dlg">
-  <div class="row top"><button id="close" aria-label="Fermer">✕</button><b id="count"></b><button id="sharePat">Partager</button></div>
+  <div class="row top"><button id="close" aria-label="Fermer">✕</button><b id="count"></b><span class="row"><button id="card">Carte</button><button id="sharePat">Partager</button></span></div>
   <div id="view"></div>
   <div id="info"></div>
   <div class="row ctrl"><button id="first" aria-label="Première position">⏮</button><button id="back" aria-label="Coup précédent">‹</button><button id="fwd" aria-label="Coup suivant">›</button><button id="play">↻ Revoir</button></div>
@@ -395,7 +404,7 @@ function kind(g){
   return g.got?(g.diff<0?'Sauvetage par le pat':shared?'Mis pat':'Tu as été mis pat'):(g.diff>0?'Victoire envolée':shared?'A mis pat':'Tu as mis pat');
 }
 function plaque(g){
-  return '<div class="plaque"><b>'+kind(g)+'</b> · '+CATS[cat(g)]+' · '+(notes[g.url]?notes[g.url]+'/10':shared?'non noté':'à noter')+'<small>contre '+g.opp+' ('+g.elo+'), '+date(g)+'</small><small>'+g.time+', '+diffTxt(g)+'</small></div>';
+  return '<div class="plaque"><b>'+kind(g)+'</b> · '+CATS[cat(g)]+' · '+(notes[g.url]?notes[g.url]+'/10':shared?'non noté':'à noter')+'<br>'+eloBadge(g)+'<small>contre '+g.opp+' ('+g.elo+'), '+date(g)+'</small><small>'+g.time+', '+diffTxt(g)+'</small></div>';
 }
 
 const CATS={t2:'Théorique en 2',t3:'Théorique en 3',t4:'Théorique en 4',t5:'Théorique en 5',marlou:'Sauvetage marlou',inatt:'Sauvetage d’inattention',autre:'Autre'};
@@ -481,11 +490,23 @@ async function sharePat(){
   }catch(e){if(e.name!=='AbortError') $('sharePat').textContent='Partage impossible'}
 }
 
+// Écart Elo : positif quand l’adversaire est mieux classé
+const gap=g=>g.elo&&g.myElo?g.elo-g.myElo:null;
+function eloBadge(g){
+  const d=gap(g);
+  if(d===null) return '';
+  return '<em class="elo '+(d>=50?'hi':d<=-50?'lo':'')+'">Adv. '+(d>0?'+':d<0?'−':'±')+Math.abs(d)+' Elo</em>';
+}
+const eloMatch=(g,v)=>{
+  const d=gap(g);
+  return !v||d!==null&&(v==='up200'?d>=200:v==='up'?d>=50:v==='even'?Math.abs(d)<50:v==='down'?d<=-50:d<=-200);
+};
+
 function sorted(){
   const f=$('filter').value,s=$('sort').value;
-  const l=games.filter(g=>f==='all'||(f==='got'&&g.got)||(f==='gave'&&!g.got)||(f==='todo'&&!notes[g.url])||(f.startsWith('cat:')&&cat(g).startsWith(f.slice(4)))).filter(g=>g.opp.toLowerCase().includes($('q').value.trim().toLowerCase()));
+  const l=games.filter(g=>f==='all'||(f==='got'&&g.got)||(f==='gave'&&!g.got)||(f==='todo'&&!notes[g.url])||(f.startsWith('cat:')&&cat(g).startsWith(f.slice(4)))).filter(g=>g.opp.toLowerCase().includes($('q').value.trim().toLowerCase())&&(!$('ftime').value||g.time===$('ftime').value)&&eloMatch(g,$('felo').value));
   const n=(g,d)=>notes[g.url]??d;
-  return l.sort((a,b)=>(s==='best'?n(b,0)-n(a,0):s==='worst'?n(a,11)-n(b,11):s==='save'?Math.abs(b.diff)-Math.abs(a.diff):s==='plus'?b.diff-a.diff:s==='minus'?a.diff-b.diff:0)||b.end-a.end);
+  return l.sort((a,b)=>(s==='best'?n(b,0)-n(a,0):s==='worst'?n(a,11)-n(b,11):s==='save'?Math.abs(b.diff)-Math.abs(a.diff):s==='plus'?b.diff-a.diff:s==='strong'?(gap(b)??-1e4)-(gap(a)??-1e4):s==='weak'?(gap(a)??1e4)-(gap(b)??1e4):s==='minus'?a.diff-b.diff:0)||b.end-a.end);
 }
 
 // Glisser à gauche ou à droite change de pat
@@ -583,7 +604,7 @@ function pieceImage(code){
   const url=getComputedStyle(probe).backgroundImage.slice(5,-2);probe.remove();
   return new Promise(res=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>res(null);i.src=url});
 }
-async function makeBilan(){
+async function makeBilan(one){
   const c=el('canvas');c.width=1080;c.height=1512;
   const x=c.getContext('2d');
   try{await document.fonts.load('80px "Lilita One"')}catch(e){}
@@ -596,22 +617,24 @@ async function makeBilan(){
 
   const n=games.length,got=games.filter(g=>g.got).length,gave=n-got;
   // Rareté : nom, étoiles, métal du cadre, fond haut, fond bas
-  const [rarity,stars,metal,top,bottom]=
-    n>=75?['LÉGENDAIRE','★★★★',['#fff3b0','#d99a1c','#fff7cf','#b9780a','#ffe27a'],'#ff5a36','#7a0f4f']:
-    n>=30?['ÉPIQUE','★★★',['#f5d0ff','#9b4dff','#ffd6f5','#6a2bd9','#e7b8ff'],'#8b3dff','#23105c']:
-    n>=10?['RARE','★★',['#e8fbff','#3aa0e8','#ffffff','#1f6fc4','#b5ecff'],'#00b4c6','#10246b']:
-    ['COMMUNE','★',['#f4f1ea','#9a968c','#ffffff','#7d796f','#dedad0'],'#4f8a5b','#17352a'];
-  const title=got/n>=0.6?'HOUDINI DU PAT':gave/n>=0.6?'GAFFEUR ROYAL':'ÉQUILIBRISTE DU PAT';
+  const note=one?notes[one.url]||0:0;
+  const level=one?(note>=9?3:note>=7?2:note>=5?1:0):(n>=75?3:n>=30?2:n>=10?1:0);
+  const [rarity,stars,metal,top,bottom]=[
+    ['COMMUNE','★',['#f4f1ea','#9a968c','#ffffff','#7d796f','#dedad0'],'#4f8a5b','#17352a'],
+    ['RARE','★★',['#e8fbff','#3aa0e8','#ffffff','#1f6fc4','#b5ecff'],'#00b4c6','#10246b'],
+    ['ÉPIQUE','★★★',['#f5d0ff','#9b4dff','#ffd6f5','#6a2bd9','#e7b8ff'],'#8b3dff','#23105c'],
+    ['LÉGENDAIRE','★★★★',['#fff3b0','#d99a1c','#fff7cf','#b9780a','#ffe27a'],'#ff5a36','#7a0f4f']][level];
+  const title=one?kind(one).toUpperCase():got/n>=0.6?'HOUDINI DU PAT':gave/n>=0.6?'GAFFEUR ROYAL':'ÉQUILIBRISTE DU PAT';
 
   x.fillStyle='#0b0720';x.fillRect(0,0,1080,1512);
   box(16,16,1048,1480,64,grad(0,1512,1080,metal));
   box(52,52,976,1408,38,grad(52,1460,0,[top,bottom]));
-  text(user,90,145,76,'#fff','left',null,640);
-  text(n,890,148,96,'#ffe45c','right');
-  text(n>1?'PATS':'PAT',990,145,34,'#fff','right');
+  text(one?'vs '+one.opp:user,90,145,76,'#fff','left',null,640);
+  text(one?note||'?':n,890,148,96,'#ffe45c','right');
+  text(one?'/10':n>1?'PATS':'PAT',990,145,34,'#fff','right');
 
   // Fenêtre d'illustration : rayons, échiquier penché, autocollants
-  const best=[...games].sort((a,b)=>(notes[b.url]||0)-(notes[a.url]||0)||b.end-a.end)[0];
+  const best=one||[...games].sort((a,b)=>(notes[b.url]||0)-(notes[a.url]||0)||b.end-a.end)[0];
   const squares=[];
   for(const row of replay(best).slice(-1)[0].fen.split(' ')[0].split('/').slice(0,8))
     for(const ch of row.replace(/[^pnbrqk1-8]/gi,'')){
@@ -646,7 +669,12 @@ async function makeBilan(){
 
   box(80,992,920,370,28,'#fff6e0');
   const it='italic 500 28px system-ui,sans-serif',ink='#1a0f3d';
-  [['Étouffoir',gave,'Enferme le roi adverse sans le mettre en échec.','#e0245e'],['Grande évasion',got,'Plus un coup à jouer : demi-point sauvé.','#0a8f6c']].forEach(([name,v,desc,col],i)=>{
+  const about={marlou:'Une pièce offerte, et tout s’arrête.',inatt:'Le camp gagnant a relâché sa vigilance.',autre:'Un pat hors catégorie.'};
+  const rows=one?[
+    [CATS[cat(one)],'',about[cat(one)]||'La nulle se voyait venir.','#e0245e'],
+    ['Matériel',(one.diff>0?'+':'')+one.diff,one.got?'Pat subi.':'Pat infligé.','#0a8f6c']
+  ]:[['Étouffoir',gave,'Enferme le roi adverse sans le mettre en échec.','#e0245e'],['Grande évasion',got,'Plus un coup à jouer : demi-point sauvé.','#0a8f6c']];
+  rows.forEach(([name,v,desc,col],i)=>{
     const py=1056+i*124;
     text(name,120,py,50,ink,'left');
     text(v,960,py+20,76,col,'right');
@@ -655,11 +683,11 @@ async function makeBilan(){
   });
   const m=new Map();for(const g of games){const k=CATS[cat(g)];m.set(k,(m.get(k)||0)+1)}
   const fav=[...m].sort((a,b)=>b[1]-a[1])[0][0];
-  text('Spécialité : '+fav,540,1298,32,ink,'center','700 32px system-ui,sans-serif',840);
-  text((notes[best.url]?'Chef-d’œuvre '+notes[best.url]+'/10':'Dernier pat')+', contre '+best.opp,540,1340,28,'#6b5f80','center',it,840);
+  text(one?date(one)+' · '+one.time:'Spécialité : '+fav,540,1298,32,ink,'center','700 32px system-ui,sans-serif',840);
+  text(one?(one.me||user)+' ('+(one.myElo||'?')+') contre '+one.opp+' ('+(one.elo||'?')+')':(notes[best.url]?'Chef-d’œuvre '+notes[best.url]+'/10':'Dernier pat')+', contre '+best.opp,540,1340,28,'#6b5f80','center',it,840);
 
   text(stars+' '+rarity,90,1412,38,'#ffe45c','left');
-  text('n° '+String(n).padStart(3,'0'),990,1412,38,'#fff','right');
+  text('n° '+String(one?[...games].sort((a,b)=>a.end-b.end).findIndex(g=>g.url===one.url)+1:n).padStart(3,'0'),990,1412,38,'#fff','right');
   text('Crée ta carte : '+SITE.slice(8),540,1448,24,'#fff','center','600 24px system-ui,sans-serif');
   // Reflet holographique sur toute la carte
   const shine=x.createLinearGradient(0,0,1080,1512);
@@ -667,14 +695,16 @@ async function makeBilan(){
   box(16,16,1048,1480,64,shine);
   return new Promise(res=>c.toBlob(res,'image/png'));
 }
-$('bilan').onclick=async()=>{
-  const blob=await makeBilan();
-  bilanFile=new File([blob],'ma_carte_pat.png',{type:'image/png'});
+$('bilan').onclick=()=>showCard();
+$('card').onclick=()=>showCard(list[cur]);
+async function showCard(one){
+  const blob=await makeBilan(one);
+  bilanFile=new File([blob],one?'carte_pat_contre_'+one.opp.replace(/[^\w-]/g,'_')+'.png':'ma_carte_pat.png',{type:'image/png'});
   $('bimg').src=URL.createObjectURL(blob);
   $('bshare').textContent=navigator.canShare?.({files:[bilanFile]})?'Publier':'Télécharger l’image';
   $('bmsg').textContent='';
   $('bdlg').showModal();
-};
+}
 $('bclose').onclick=()=>$('bdlg').close();
 $('bshare').onclick=async()=>{
   try{
@@ -691,6 +721,12 @@ function render(){
   $('stats').textContent=games.length+' parties terminées par pat sur '+total+' ('+(total?(games.length/total*100).toFixed(2):0)+' %). Subis : '+got+'. Infligés : '+(games.length-got)+'. Notés : '+done+'.';
   $('tools').hidden=!games.length;
   drawStats();
+  const time=$('ftime').value;
+  $('ftime').replaceChildren(new Option('Toutes les cadences',''),...[...new Set(games.map(g=>g.time))].sort().map(t=>new Option(t,t)));
+  $('ftime').value=time;
+  if($('ftime').selectedIndex<0) $('ftime').value='';
+  const shown=sorted().length;
+  $('found').textContent=shown&&shown<games.length?shown+' pat(s) affiché(s) sur '+games.length:'';
   $('grid').innerHTML='';
   if(games.length&&!sorted().length) $('grid').append(el('p','','Aucun pat ne correspond.'));
   sorted().forEach((g,i,l)=>{
@@ -718,7 +754,7 @@ function draw(){
   const end=ply===fens.length-1;
   const player=(name,elo,adv)=>'<div class="player"><b>'+name+(elo?' ('+elo+')':'')+'</b><span>'+(adv>0?'+'+adv:'')+'</span></div>';
   $('view').innerHTML=player(g.opp,g.elo,end?-g.diff:0)+board(fens[ply],g,end)+player(g.me||user,g.myElo,end?g.diff:0);
-  $('info').innerHTML='<b>'+kind(g)+'</b>'+($('cat').hidden?' · '+CATS[cat(g)]:'')+'<br>'+date(g)+' · '+g.time+' · <a target="_blank" rel="noopener" href="'+g.url+'">voir sur '+(g.url.includes('lichess.org')?'Lichess':'chess.com')+'</a>';
+  $('info').innerHTML='<b>'+kind(g)+'</b>'+($('cat').hidden?' · '+CATS[cat(g)]:'')+'<br>'+date(g)+' · '+g.time+(eloBadge(g)?' · '+eloBadge(g):'')+' · <a target="_blank" rel="noopener" href="'+g.url+'">voir sur '+(g.url.includes('lichess.org')?'Lichess':'chess.com')+'</a>';
   $('count').textContent='Pat '+(cur+1)+' sur '+list.length;
   $('cat').value=tags[g.url]||'';
   $('cat').options[0].textContent='Auto : '+CATS[sf[g.url]||auto(g)];
@@ -758,11 +794,11 @@ $('back').onclick=()=>step(-1);$('fwd').onclick=()=>step(1);
 $('prevG').onclick=()=>move(-1);$('nextG').onclick=()=>move(1);
 $('close').onclick=()=>$('dlg').close();
 $('dlg').onclose=()=>{stop();render()};
-$('sort').onchange=$('filter').onchange=$('q').oninput=render;
+$('sort').onchange=$('filter').onchange=$('ftime').onchange=$('felo').onchange=$('q').oninput=render;
 $('vmode').onchange=$('vsite').onchange=$('vside').onchange=$('vtime').onchange=drawStats;
 $('start').onclick=()=>{const l=sorted();if(l.length) open(l,Math.max(0,l.findIndex(g=>!notes[g.url])))};
 document.addEventListener('keydown',e=>{
-  if(!$('dlg').open||e.target.tagName==='SELECT'||e.ctrlKey||e.metaKey||e.altKey) return;
+  if(!$('dlg').open||$('bdlg').open||e.target.tagName==='SELECT'||e.ctrlKey||e.metaKey||e.altKey) return;
   if(e.key==='ArrowLeft') step(-1);
   else if(e.key==='ArrowRight') step(1);
   else if(/^[0-9]$/.test(e.key)) rate(+e.key||10);
